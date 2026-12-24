@@ -166,7 +166,7 @@ def list_tasks_for_agent(*, actor_ref: str, workspace_ref: str, project_ref: str
     actor = resolve_actor(actor_ref=actor_ref)
     workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref)
     project = resolve_project(actor=actor, workspace=workspace, project_ref=project_ref)
-    tasks = get_project_tasks(project=project).order_by("created_at")
+    tasks = get_project_tasks(project=project).prefetch_related(None).order_by("created_at")
     return [
         {
             "slug": task.slug,
@@ -477,7 +477,7 @@ def execute_agent_batch_request(
                 if (
                     parsed.action != "create_task"
                     or project is None
-                    or parsed.workspace != project["workspace_ref"]
+                    or (parsed.workspace or "").strip() != project["workspace_ref"]
                 ):
                     raise DomainError(
                         "A new project reference must target an earlier creation in this workspace."
@@ -530,10 +530,12 @@ def parse_agent_request(*, request_text: str) -> AgentParsedRequest:
         normalized_request,
         keywords=("task", "task_slug", "задача"),
     )
-    title = mapping.get("title") or _extract_quoted_value(
-        normalized_request,
-        keywords=("title", "название"),
-    )
+    title = mapping.get("title")
+    # Structured updates (including expanded Markdown) only rename explicitly:
+    # quoted words in a description must not implicitly become a new title.
+    structured = any(key in mapping for key in KEY_ALIASES.values())
+    if title is None and (action != "update_task" or not structured):
+        title = _extract_quoted_value(normalized_request, keywords=("title", "название"))
     name = mapping.get("name") or _extract_quoted_value(
         normalized_request,
         keywords=("project", "name", "проект", "имя"),
@@ -619,7 +621,7 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
         bullet_match = re.match(r"^[-*]\s*(?:\[(?P<state>[ xX])\]\s*)?(?P<title>.*)$", stripped)
         if bullet_match and bullet_match.group("title").strip():
             saw_task_bullet = True
-            current_task = {"title": bullet_match.group("title").strip()}
+            current_task = {"bullet_title": bullet_match.group("title").strip()}
             if bullet_match.group("state") and bullet_match.group("state").lower() == "x":
                 current_task["status"] = TaskStatus.DONE
             task_chunks.append(current_task)
@@ -633,6 +635,7 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
         cleaned_value = value.strip()
 
         if current_task is not None and normalized_key in {
+            "title",
             "description",
             "priority",
             "assignee",
@@ -684,7 +687,8 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
             f"project: {project_ref}",
         ]
         if task_action == "create_task":
-            task_lines.append(f"title: {task_chunk['title']}")
+            task_title = task_chunk.get("title") or task_chunk["bullet_title"]
+            task_lines.append(f"title: {task_title}")
         else:
             task_reference = task_chunk.get("task")
             if not task_reference:
@@ -692,7 +696,7 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
                     "Task updates in Markdown require an explicit task reference from discovery."
                 )
             task_lines.append(f"task: {task_reference}")
-            if task_chunk["title"] != task_reference:
+            if task_action == "update_task" and task_chunk.get("title"):
                 task_lines.append(f"title: {task_chunk['title']}")
         for field_name in ("description", "priority", "assignee", "due_date", "status"):
             field_value = task_chunk.get(field_name)

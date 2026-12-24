@@ -10,7 +10,9 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
 from django.test import SimpleTestCase, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from core.agent import (
     close_task_for_agent,
@@ -99,7 +101,11 @@ class HealthEndpointTests(TestCase):
         )
 
         self.client.force_login(owner)
-        response = self.client.get("/ecosystem/summary/")
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get("/ecosystem/summary/")
+        for query in queries:
+            self.assertNotIn('"tasks_taskchecklistitem"', query["sql"])
+            self.assertNotIn('"tasks_task_tags"', query["sql"])
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()

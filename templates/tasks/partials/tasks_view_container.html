@@ -1,4 +1,4 @@
-<div id="tasks-view-container" data-user-id="{{ request.user.id }}">
+<div id="tasks-view-container" data-user-id="{{ request.user.id }}" data-project-id="{{ project.id }}">
     {% if is_cleared %}
         <div id="task-filter-wrapper" hx-swap-oob="innerHTML">
             {% include "tasks/partials/task_filter_form.html" %}

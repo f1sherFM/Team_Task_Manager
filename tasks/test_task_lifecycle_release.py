@@ -5,10 +5,11 @@ from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 
 from django.contrib import admin
+from django.contrib.admin.models import LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.db import connection, connections, transaction
-from django.test import RequestFactory, TestCase, TransactionTestCase
+from django.test import Client, RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -192,6 +193,62 @@ class BackendConcurrencyTests(BackendFixture, TransactionTestCase):
         self.assertEqual(Comment.objects.get(pk=comment.pk).text, "Concurrent note")
         self.assertTrue(Task.objects.filter(pk=self.task.pk).exists())
         self.assert_no_task_delete_event()
+
+    def test_admin_comment_committing_after_api_permission_check_blocks_delete(self):
+        staff = self.other
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        staff.user_permissions.add(Permission.objects.get(codename="add_comment"))
+        self.client.force_login(staff)
+        pids = Queue()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                # Exercise the actual admin POST; its domain lock must live
+                # until this enclosing transaction commits the foreign comment.
+                response = self.client.post(reverse("admin:comments_comment_add"), {
+                    "task": self.task.pk, "text": "Concurrent admin note",
+                })
+                self.assertEqual(response.status_code, 302)
+                comment = Comment.objects.get(task=self.task, author=staff)
+                result = self.launch_api(pool, pids, "delete")
+                self.assert_worker_blocked(pids, result)
+            status, body = result.result(timeout=10)
+        self.assertEqual(status, 403, body)
+        self.assertEqual(Comment.objects.get(pk=comment.pk).text, "Concurrent admin note")
+        self.assertTrue(Task.objects.filter(pk=self.task.pk).exists())
+        self.assert_no_task_delete_event()
+
+    def test_admin_add_waits_for_task_delete_then_returns_form_error(self):
+        staff = self.other
+        staff.is_staff = True
+        staff.save(update_fields=["is_staff"])
+        staff.user_permissions.add(Permission.objects.get(codename="add_comment"))
+        pids = Queue()
+        task_pk = self.task.pk
+
+        def post_admin_comment():
+            try:
+                with connections["default"].cursor() as cursor:
+                    cursor.execute("SET statement_timeout = '15s'")
+                    cursor.execute("SELECT pg_backend_pid()")
+                    pids.put(cursor.fetchone()[0])
+                client = Client()
+                client.force_login(staff)
+                return client.post(reverse("admin:comments_comment_add"), {
+                    "task": task_pk, "text": "No surviving task",
+                })
+            finally:
+                connections["default"].close()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                delete_task(task=self.task, actor=self.creator)
+                result = pool.submit(post_admin_comment)
+                self.assert_worker_blocked(pids, result)
+            response = result.result(timeout=10)
+        self.assertContains(response, "Task no longer exists.")
+        self.assertFalse(Task.objects.filter(pk=task_pk).exists())
+        self.assertFalse(Comment.objects.filter(text="No surviving task").exists())
 
     def test_tag_deleted_after_serializer_lookup_returns_400_not_500(self):
         tag_pk = self.tag.pk
@@ -405,3 +462,145 @@ class ConcurrentBackendTests(BackendFixture, TransactionTestCase):
             model_admin.delete_queryset(req, Workspace.objects.filter(pk=workspace_id))
         self.assert_cascade_waits_for_project_before_touching_comment(delete)
         self.assertFalse(Workspace.objects.filter(pk=workspace_id).exists())
+
+
+
+class CommentAdminReleaseTests(BackendFixture, TestCase):
+    def setUp(self):
+        super().setUp()
+        self.other.is_staff = True
+        self.other.save(update_fields=["is_staff"])
+        self.other.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="comments", content_type__model="comment",
+        ))
+        self.client.force_login(self.other)
+        self.add_url = reverse("admin:comments_comment_add")
+        self.list_url = reverse("admin:comments_comment_changelist")
+
+    def test_add_uses_authenticated_author_and_records_domain_and_admin_audits(self):
+        response = self.client.post(self.add_url, {
+            "task": self.task.pk, "text": "Admin note",
+            "author": self.creator.pk, "is_deleted": "on",
+        })
+        self.assertEqual(response.status_code, 302)
+        comment = Comment.objects.get(task=self.task)
+        self.assertEqual(comment.author, self.other)
+        self.assertFalse(comment.is_deleted)
+        self.assertTrue(ActivityLog.objects.filter(
+            workspace=self.workspace, actor=self.other,
+            target_type="comment", target_id=str(comment.pk), action="comment_added",
+        ).exists())
+        self.assertTrue(LogEntry.objects.filter(
+            user=self.other, object_id=str(comment.pk),
+        ).exists())
+
+    def test_existing_comment_cannot_be_reparented_reauthored_or_hard_deleted(self):
+        comment = add_comment(task=self.task, author=self.other, text="Keep note")
+        other_task = self.make_task("Other task")
+        change_url = reverse("admin:comments_comment_change", args=[comment.pk])
+        deleted_url = reverse("admin:comments_comment_delete", args=[comment.pk])
+        page = self.client.get(change_url)
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Keep note")
+        response = self.client.post(change_url, {
+            "task": other_task.pk, "author": self.creator.pk, "text": "Overwrite",
+            "is_deleted": "on",
+        })
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(self.client.post(deleted_url, {"post": "yes"}).status_code, 403)
+        self.client.post(self.list_url, {
+            "action": "delete_selected", "_selected_action": [comment.pk], "index": "0",
+            "post": "yes",
+        })
+        comment.refresh_from_db()
+        self.assertEqual(comment.task, self.task)
+        self.assertEqual(comment.author, self.other)
+        self.assertEqual(comment.text, "Keep note")
+        self.assertFalse(comment.is_deleted)
+
+    def test_soft_delete_action_checks_domain_and_rolls_back_mixed_selection(self):
+        mine = add_comment(task=self.task, author=self.other, text="Mine")
+        theirs = add_comment(task=self.task, author=self.creator, text="Their note")
+        before = LogEntry.objects.filter(user=self.other).count()
+
+        def delete_selected(*comments):
+            return self.client.post(self.list_url, {
+                "action": "soft_delete_selected_comments", "index": "0",
+                "_selected_action": [comment.pk for comment in comments],
+            }, follow=True)
+
+        response = delete_selected(mine, theirs)
+        self.assertContains(response, "Comment deletion requires author or admin access.")
+        mine.refresh_from_db()
+        theirs.refresh_from_db()
+        self.assertFalse(mine.is_deleted)
+        self.assertFalse(theirs.is_deleted)
+        self.assertEqual(LogEntry.objects.filter(user=self.other).count(), before)
+
+        response = delete_selected(mine)
+        self.assertContains(response, "Selected comments soft-deleted.")
+        mine.refresh_from_db()
+        self.assertTrue(mine.is_deleted)
+        self.assertEqual(mine.text, "")
+        self.assertTrue(LogEntry.objects.filter(
+            user=self.other, object_id=str(mine.pk), change_message="Soft-deleted comment",
+        ).exists())
+        self.assertFalse(can_delete_task(task=self.task, user=self.creator))
+
+    def test_nonmember_target_and_archived_task_rejected_by_admin_add(self):
+        foreign_workspace = create_workspace(owner=self.owner, name="Unrelated")
+        foreign_project = create_project(
+            workspace=foreign_workspace, name="Private", description="", created_by=self.owner,
+        )
+        foreign_task = create_task(
+            project=foreign_project, title="Private task", description="", priority="medium",
+            due_date=None, assignee=None, created_by=self.owner,
+        )
+        foreign_comment = add_comment(
+            task=foreign_task, author=self.owner, text="Private comment",
+        )
+        self.assertNotContains(self.client.get(self.add_url), "Private task")
+        self.assertNotContains(self.client.get(self.list_url), "Private task")
+        self.assertNotEqual(self.client.get(
+            reverse("admin:comments_comment_change", args=[foreign_comment.pk]),
+        ).status_code, 200)
+        response = self.client.post(self.add_url, {"task": foreign_task.pk, "text": "Forbidden"})
+        self.assertContains(response, "Select a valid choice")
+        archive_task(task=self.task, actor=self.creator)
+        response = self.client.post(self.add_url, {"task": self.task.pk, "text": "Forbidden"})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Only workspace members can comment on tasks.")
+        self.assertFalse(Comment.objects.filter(text="Forbidden").exists())
+
+    def test_workspace_admin_can_soft_delete_other_comment_without_erasing_its_row(self):
+        comment = add_comment(task=self.task, author=self.creator, text="Their comment")
+        self.admin.is_staff = True
+        self.admin.save(update_fields=["is_staff"])
+        self.admin.user_permissions.add(*Permission.objects.filter(
+            content_type__app_label="comments", content_type__model="comment",
+        ))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(self.list_url, {"q": "Their comment"}), self.task.title)
+        result = self.client.post(self.list_url, {
+            "action": "soft_delete_selected_comments", "index": "0",
+            "_selected_action": [comment.pk],
+        }, follow=True)
+        self.assertContains(result, "Selected comments soft-deleted.")
+        comment.refresh_from_db()
+        self.assertTrue(comment.is_deleted)
+        self.assertEqual(comment.text, "")
+        self.assertNotContains(
+            self.client.get(self.list_url, {"q": "Their comment"}), self.task.title,
+        )
+
+    def test_view_permission_does_not_grant_soft_delete_action(self):
+        comment = add_comment(task=self.task, author=self.other, text="Mine")
+        self.other.user_permissions.remove(Permission.objects.get(codename="delete_comment"))
+        response = self.client.get(self.list_url)
+        self.assertNotContains(response, 'value="soft_delete_selected_comments"')
+        self.client.post(self.list_url, {
+            "action": "soft_delete_selected_comments", "index": "0",
+            "_selected_action": [comment.pk],
+        })
+        comment.refresh_from_db()
+        self.assertFalse(comment.is_deleted)

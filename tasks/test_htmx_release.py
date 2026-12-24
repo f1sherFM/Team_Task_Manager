@@ -71,6 +71,28 @@ class HtmxReleaseRegressionTests(TestCase):
         self.assertEqual(login_response.status_code, 200)
         self.assertContains(login_response, "Existing task")
 
+    def test_draft_scope_uses_immutable_project_id_on_full_and_partial_pages(self):
+        self.client.force_login(self.owner)
+        old_id = self.project.pk
+        for headers in ({}, {"HX-Request": "true", "HX-Target": "tasks-view-container"}):
+            with self.subTest(headers=headers):
+                response = self.client.get(self.list_url, headers=headers)
+                self.assertContains(response, f'data-user-id="{self.owner.pk}"', count=1)
+                self.assertContains(response, f'data-project-id="{old_id}"', count=1)
+
+        # A project route can be reused after deleting its previous record.
+        original_name = self.project.name
+        original_slug = self.project.slug
+        self.project.delete()
+        replacement = create_project(
+            workspace=self.workspace, name=original_name, description="", created_by=self.owner
+        )
+        self.assertEqual(replacement.slug, original_slug)
+        self.assertNotEqual(replacement.pk, old_id)
+        response = self.client.get(self.list_url)
+        self.assertContains(response, f'data-project-id="{replacement.pk}"', count=1)
+        self.assertNotContains(response, f'data-project-id="{old_id}"')
+
     def test_expired_status_and_quick_create_reject_invalid_next(self):
         cases = (
             (self.status_url, "https://evil.example/", self.detail_url),

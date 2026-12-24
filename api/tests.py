@@ -1,12 +1,16 @@
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from activity.models import ActivityLog
 from activity.services import log_activity
+from api.serializers import TaskSerializer
 from comments.services import add_comment
 from projects.models import Project
 from projects.services import archive_project, create_project
@@ -1206,6 +1210,43 @@ class TaskLifecycleAndDeletionAPITests(TestCase):
         created_slug = res.data["slug"]
         created_task = Task.objects.get(project=self.project, slug=created_slug)
         self.assertIn(self.tag, created_task.tags.all())
+
+    def test_task_write_response_prefetches_tag_workspaces(self):
+        tags = [self.tag] + [
+            create_task_tag(workspace=self.workspace, name=f"Extra {i}", actor=self.owner)
+            for i in range(5)
+        ]
+        tag_ids = [tag.pk for tag in tags]
+        context = {"request": SimpleNamespace(user=self.member)}
+        create = TaskSerializer(
+            data={
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "title": "Prefetch tags",
+                "priority": "high",
+                "tag_ids": tag_ids,
+            },
+            context=context,
+        )
+        self.assertTrue(create.is_valid(), create.errors)
+        created = create.save()
+        update = TaskSerializer(
+            created, data={"tag_ids": tag_ids}, partial=True, context=context
+        )
+        self.assertTrue(update.is_valid(), update.errors)
+        update.save()
+        for serializer in (create, update):
+            with self.subTest(operation=serializer):
+                with CaptureQueriesContext(connection) as queries:
+                    serialized = serializer.data
+                self.assertEqual({tag["id"] for tag in serialized["tags"]}, set(tag_ids))
+                self.assertEqual(
+                    {tag["workspace"] for tag in serialized["tags"]}, {self.workspace.slug}
+                )
+                self.assertFalse(any(
+                    'FROM "workspaces_workspace"' in query["sql"]
+                    for query in queries.captured_queries
+                ), queries.captured_queries)
 
     def test_task_patch_atomic_rollback_on_invalid_tag_ids(self):
         self.client.force_authenticate(self.member)

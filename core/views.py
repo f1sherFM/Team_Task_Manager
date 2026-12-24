@@ -48,7 +48,7 @@ class EcosystemSummaryView(LoginRequiredMixin, View):
         user_invites = Invitation.objects.filter(
             workspace__in=user_workspaces, accepted_at__isnull=True
         )
-        latest_tasks = open_tasks.order_by("-updated_at", "-created_at")[:3]
+        latest_tasks = open_tasks.prefetch_related(None).order_by("-updated_at", "-created_at")[:3]
 
         return JsonResponse(
             {

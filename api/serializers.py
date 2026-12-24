@@ -310,7 +310,7 @@ class TaskSerializer(serializers.ModelSerializer):
                 tags = list(get_workspace_tags(workspace=project.workspace).filter(id__in=tag_ids))
                 if len(tags) != len(tag_ids):
                     raise DomainError("One or more tag IDs are invalid for this workspace.")
-            return create_task(
+            task = create_task(
                 project=project,
                 created_by=request.user,
                 assignee=assignee,
@@ -321,6 +321,8 @@ class TaskSerializer(serializers.ModelSerializer):
                 tags=tags,
                 status=validated_data.get("status", TaskStatus.TODO),
             )
+            prefetch_related_objects([task], "tags__workspace")
+            return task
         except (Project.DoesNotExist, DomainError) as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
@@ -348,6 +350,7 @@ class TaskSerializer(serializers.ModelSerializer):
                 status=validated_data.get("status", UNSET),
                 tags=tags,
             )
+            prefetch_related_objects([task], "tags__workspace")
             return task
         except DomainError as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc

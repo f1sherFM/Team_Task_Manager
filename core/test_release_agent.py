@@ -332,6 +332,105 @@ class AgentCreateReleaseTests(TestCase):
         task = Task.objects.get(title="Aliased task")
         self.assertEqual(stable_ref(task), result[1]["task_ref"])
 
+    def test_markdown_update_bullet_is_label_until_explicit_title(self):
+        from core.agent import execute_agent_batch_request
+
+        task = self._agent_task("Original title")
+        request = (
+            f"Workspace: {stable_ref(self.workspace)}\n"
+            f"Project: {stable_ref(self.project)}\n"
+            "Task Action: update_task\n"
+            "- [x] Stale checklist label\n"
+            f"  task: {stable_ref(task)}\n"
+            '  description: Mention title "Not a rename" in notes\n'
+        )
+        preview = execute_agent_batch_request(
+            actor_ref=self.owner.username, request_text=request, preview=True
+        )
+        self.assertIsNone(preview[0]["title"])
+        result = execute_agent_batch_request(
+            actor_ref=self.owner.username, request_text=request
+        )
+        task.refresh_from_db()
+        self.assertEqual(task.title, "Original title")
+        self.assertEqual(result[0]["title"], "Original title")
+        self.assertEqual(task.status, TaskStatus.DONE)
+        self.assertEqual(task.description, 'Mention title "Not a rename" in notes')
+
+        explicit = request + "  title: Explicit new title\n"
+        preview = execute_agent_batch_request(
+            actor_ref=self.owner.username, request_text=explicit, preview=True
+        )
+        self.assertEqual(preview[0]["title"], "Explicit new title")
+        execute_agent_batch_request(actor_ref=self.owner.username, request_text=explicit)
+        task.refresh_from_db()
+        self.assertEqual(task.title, "Explicit new title")
+
+    def test_new_project_alias_accepts_equivalent_quoted_workspace_ref(self):
+        from core.agent import execute_agent_batch_request
+
+        workspace_ref = stable_ref(self.workspace)
+        request = (
+            f"action: create_project\nworkspace: {workspace_ref}\nname: New project\n"
+            "---\n"
+            f'action: create_task\nworkspace: " {workspace_ref} "\nproject: new:1\n'
+            "title: Canonical workspace\n"
+        )
+        preview = execute_agent_batch_request(
+            actor_ref=self.owner.username, request_text=request, preview=True
+        )
+        self.assertEqual(preview[1]["workspace_ref"], workspace_ref)
+        self.assertEqual(preview[1]["project_ref"], "new:1")
+        result = execute_agent_batch_request(
+            actor_ref=self.owner.username, request_text=request
+        )
+        self.assertEqual(result[0]["workspace_ref"], result[1]["workspace_ref"])
+        self.assertEqual(result[0]["project_ref"], result[1]["project_ref"])
+        self.assertTrue(Task.objects.filter(title="Canonical workspace").exists())
+
+    def test_new_project_alias_rejects_other_workspace_and_rolls_back(self):
+        from core.agent import execute_agent_batch_request
+
+        other = create_workspace(owner=self.owner, name="Other agent workspace")
+        for invalid_ref in (stable_ref(other), self.workspace.name, ""):
+            with self.subTest(reference=invalid_ref):
+                with self.assertRaises(DomainError):
+                    execute_agent_batch_request(
+                        actor_ref=self.owner.username,
+                        request_text=(
+                            "action: create_project\n"
+                            f"workspace: {stable_ref(self.workspace)}\nname: Rolled back\n"
+                            "---\n"
+                            f'action: create_task\nworkspace: " {invalid_ref} "\n'
+                            "project: new:1\ntitle: Never created\n"
+                        ),
+                    )
+                self.assertFalse(self.workspace.projects.filter(name="Rolled back").exists())
+                self.assertFalse(Task.objects.filter(title="Never created").exists())
+
+    def test_agent_listing_does_not_fetch_unused_tags_or_checklists(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from core.agent import list_tasks_for_agent
+        from tasks.services import add_checklist_item, assign_tag_to_task, create_task_tag
+
+        task = self._agent_task("Minimal listing")
+        tag = create_task_tag(workspace=self.workspace, name="Unused tag", actor=self.owner)
+        assign_tag_to_task(task=task, tag=tag, actor=self.owner)
+        add_checklist_item(task=task, text="Unused checklist item", actor=self.owner)
+        with CaptureQueriesContext(connection) as queries:
+            listing = list_tasks_for_agent(
+                actor_ref=self.owner.username,
+                workspace_ref=stable_ref(self.workspace),
+                project_ref=stable_ref(self.project),
+            )
+        self.assertEqual(listing[0]["ref"], stable_ref(task))
+        self.assertEqual(listing[0]["title"], task.title)
+        for query in queries:
+            self.assertNotIn('"tasks_taskchecklistitem"', query["sql"])
+            self.assertNotIn('"tasks_task_tags"', query["sql"])
+
     def test_batch_and_markdown_reject_unbound_mutation_and_roll_back(self):
         from core.agent import execute_agent_batch_request
 

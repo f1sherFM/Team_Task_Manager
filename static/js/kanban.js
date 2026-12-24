@@ -496,12 +496,22 @@
 
     // Keep an uncommitted title/priority across an expired-session login, scoped
     // to the current account and project in this tab. Never submit automatically.
-    function draftKey(form) {
+    function draftScope() {
         var root = document.getElementById('tasks-view-container');
         var userId = root && root.getAttribute('data-user-id');
+        var projectId = root && root.getAttribute('data-project-id');
+        // Use server-rendered, immutable row IDs rather than a reusable URL.
+        // Old URL-keyed drafts cannot be tied to a specific project, so never
+        // migrate them to the new namespace.
+        if (!/^[1-9][0-9]*$/.test(userId) || !/^[1-9][0-9]*$/.test(projectId)) return null;
+        return userId + ':' + projectId;
+    }
+
+    function draftKey(form) {
+        var scope = draftScope();
         var status = form.querySelector('input[name="status"]');
-        if (!userId || !status) return null;
-        return 'ttm_quick_add:' + userId + ':' + window.location.pathname + ':' + status.value;
+        if (!scope || !status) return null;
+        return 'ttm_quick_add:v2:' + scope + ':' + status.value;
     }
 
     function listForm() {
@@ -509,9 +519,8 @@
     }
 
     function listDraftKey() {
-        var root = document.getElementById('tasks-view-container');
-        var userId = root && root.getAttribute('data-user-id');
-        return userId ? 'ttm_list_draft:' + userId + ':' + window.location.pathname : null;
+        var scope = draftScope();
+        return scope ? 'ttm_list_draft:v2:' + scope : null;
     }
 
     function readListDraft(form) {
@@ -626,7 +635,8 @@
     function captureBoardDrafts() {
         boardDrafts.clear();
         var form = listForm();
-        listDraft = form ? {key: listDraftKey(), fields: readListDraft(form)} : null;
+        var key = listDraftKey();
+        listDraft = form && key ? {key: key, fields: readListDraft(form)} : null;
         document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
             var key = draftKey(form);
             var draft = readQuickAddDraft(form);
@@ -799,10 +809,11 @@
 
     // Restore form values synchronously on swap so even a second swap before
     // HTMX's settle delay cannot capture empty fields. After settling, reapply
-    // just the open state using current values, never the older snapshot.
+    // the preferred view and open state using current values, never the older snapshot.
     document.addEventListener('htmx:afterSettle', function (evt) {
         var target = evt.detail.target;
         if (!target || target.id !== 'tasks-view-container') return;
+        applyViewPreference();
         document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
             if (!openingDraftForms.has(form)) return;
             openingDraftForms.delete(form);

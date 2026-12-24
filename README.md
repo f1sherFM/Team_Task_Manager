@@ -518,6 +518,8 @@ Markdown briefs which create a project generate that local alias automatically.
 Markdown checklists also work for bulk task creation and maintenance, including
 `Task Action: update_task`. Every updated/closed task bullet must include an
 explicit `task: id:<pk>` field. The bullet text is never used as target identity.
+For updates, the bullet is only a display label; add an explicit indented
+`title:` field to rename the task. For creation, the bullet supplies its title.
 
 Structured requests can also use Russian keys and values.
 

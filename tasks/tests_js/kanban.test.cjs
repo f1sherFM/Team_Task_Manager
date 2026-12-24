@@ -17,7 +17,7 @@ function classes(...initial) {
     const set = new Set(initial);
     return {add: value => set.add(value), remove: value => set.delete(value), contains: value => set.has(value)};
 }
-function fixture({view = 'list', userId = '7', savedSession = storage(), multiple = false,
+function fixture({view = 'list', userId = '7', projectId = '31', savedSession = storage(), multiple = false,
     localStorageOverride = null} = {}) {
     const events = {};
     const requests = [];
@@ -25,7 +25,8 @@ function fixture({view = 'list', userId = '7', savedSession = storage(), multipl
     const refreshes = [];
     const ids = {};
     const bare = (id, ...classNames) => ({id, classList: classes(...classNames), closest: () => null});
-    ids['tasks-view-container'] = {...bare('tasks-view-container'), getAttribute: () => userId};
+    ids['tasks-view-container'] = {...bare('tasks-view-container'),
+        getAttribute: name => ({'data-user-id':userId, 'data-project-id':projectId}[name] ?? null)};
     ids['task-list-view'] = bare('task-list-view', 'd-none');
     ids['kanban-board-view'] = bare('kanban-board-view');
     ids['view-mode-board-btn'] = bare('view-mode-board-btn');
@@ -124,13 +125,30 @@ test('initial List view and HTMX swaps never trigger another List GET', () => {
     assert.equal(f.requests.length, 1);
 });
 
+test('settling id-matched server classes cannot override the selected List view', () => {
+    const f = fixture({view: 'list'});
+    f.emit('DOMContentLoaded');
+    f.emit('htmx:afterSwap', {detail: {target: f.ids['tasks-view-container']}});
+    // HTMX applies id-matched server attributes after its settle delay.
+    f.ids['kanban-board-view'].classList.remove('d-none');
+    f.ids['task-list-view'].classList.add('d-none');
+    f.ids['view-mode-board-btn'].classList.add('active');
+    f.ids['view-mode-list-btn'].classList.remove('active');
+    f.emit('htmx:afterSettle', {detail: {target: f.ids['tasks-view-container']}});
+    assert.equal(f.ids['kanban-board-view'].classList.contains('d-none'), true);
+    assert.equal(f.ids['task-list-view'].classList.contains('d-none'), false);
+    assert.equal(f.ids['view-mode-list-btn'].classList.contains('active'), true);
+    assert.equal(f.ids['view-mode-board-btn'].classList.contains('active'), false);
+    assert.equal(f.requests.length, 0);
+});
+
 test('blocked view storage preserves in-memory switching and draft recovery', () => {
     const blocked = {
         getItem() {throw new Error('SecurityError');},
         setItem() {throw new Error('SecurityError');},
     };
     const f = fixture({localStorageOverride: blocked, savedSession: storage({
-        'ttm_quick_add:7:/workspace/project/tasks/:todo': JSON.stringify({title: 'Recovered', priority: 'high'}),
+        'ttm_quick_add:v2:7:31:todo': JSON.stringify({title: 'Recovered', priority: 'high'}),
     })});
     f.emit('DOMContentLoaded');
     assert.equal(f.ids['task-list-view'].classList.contains('d-none'), true);
@@ -171,6 +189,36 @@ test('expired login redirect preserves same-user draft; only committed response 
     reloaded.response({'X-TTM-Task-Created': 'true'});
     assert.equal(reloaded.title.value, '');
     assert.equal(reloaded.bowl.classList.contains('d-none'), true);
+});
+
+test('reused project path never restores another project or legacy URL drafts', () => {
+    const savedSession = storage({
+        'ttm_quick_add:7:/workspace/project/tasks/:todo': JSON.stringify({title: 'Legacy', priority: 'high'}),
+        'ttm_list_draft:7:/workspace/project/tasks/': JSON.stringify({title: 'Legacy list'}),
+    });
+    const first = fixture({view: 'board', projectId: '31', savedSession, multiple: true});
+    first.emit('DOMContentLoaded');
+    assert.equal(first.title.value, 'Draft task');
+    assert.equal(first.listFields.title.value, '');
+    first.listFields.title.value = 'Original list title';
+    first.listFields.description.value = 'Original description';
+    first.response({'HX-Redirect': '/accounts/login/'});
+
+    const replacement = fixture({view: 'board', projectId: '32', savedSession});
+    replacement.title.value = '';
+    replacement.emit('DOMContentLoaded');
+    assert.equal(replacement.title.value, '');
+    assert.equal(replacement.listFields.title.value, '');
+    assert.equal(replacement.listFields.description.value, '');
+
+    const oldProject = fixture({view: 'board', projectId: '31', savedSession, multiple: true});
+    oldProject.title.value = '';
+    oldProject.done.title.value = '';
+    oldProject.emit('DOMContentLoaded');
+    assert.equal(oldProject.title.value, 'Draft task');
+    assert.equal(oldProject.done.title.value, 'Done draft');
+    assert.equal(oldProject.listFields.title.value, 'Original list title');
+    assert.equal(oldProject.listFields.description.value, 'Original description');
 });
 
 test('acknowledged quick add leaves title/priority edited after submit untouched', () => {
@@ -353,7 +401,7 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
     const listItems = statuses.map(makeMenu);
     b.querySelectorAll = selector => selector === '.dropdown-item' ? boardItems : [];
     ids['task-card-2'] = {querySelector:()=>null, querySelectorAll:sel=>sel === '.dropdown-item' ? listItems : [], remove(){}};
-    ids['tasks-view-container'] = make('tasks-view-container', {'data-user-id': '7'});
+    ids['tasks-view-container'] = make('tasks-view-container', {'data-user-id': '7', 'data-project-id': '31'});
     ['kanban-board-view','task-list-view','view-mode-board-btn','view-mode-list-btn'].forEach(id => ids[id] = make(id));
     ids['task-filter-form'] = {
         ...make('task-filter-form'),
