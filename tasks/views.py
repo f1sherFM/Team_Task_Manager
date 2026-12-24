@@ -175,7 +175,8 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
         return context
 
     def render_to_response(self, context, **response_kwargs):
-        if self.request.headers.get("HX-Request") == "true":
+        is_history_restore = self.request.headers.get("HX-History-Restore-Request") == "true"
+        if self.request.headers.get("HX-Request") == "true" and not is_history_restore:
             target = self.request.headers.get("HX-Target")
             if target == "task-list-container":
                 template = "tasks/partials/task_list_container.html"

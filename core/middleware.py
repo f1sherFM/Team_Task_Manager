@@ -74,7 +74,11 @@ class HtmxSessionExpiryMiddleware:
     def __call__(self, request):
         response = self.get_response(request)
 
-        if request.headers.get("HX-Request") != "true" or request.user.is_authenticated:
+        if (
+            request.headers.get("HX-Request") != "true"
+            or request.headers.get("HX-History-Restore-Request") == "true"
+            or request.user.is_authenticated
+        ):
             return response
 
         login_path = reverse("login")

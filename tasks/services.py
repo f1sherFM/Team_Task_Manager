@@ -572,6 +572,13 @@ def delete_task_tag(*, tag: TaskTag, actor) -> None:
     if not can_manage_tags(workspace=tag.workspace, user=actor):
         raise DomainError("Only workspace admins can manage tags.")
 
+    # Never cascade across existing task associations: that would silently
+    # mutate archived tasks/projects. Require detaching from writable tasks
+    # explicitly first. The same catalog lock serializes assignment/removal,
+    # so a concurrent attach either wins before this check or fails as stale.
+    if tag.tasks.exists():
+        raise DomainError("Cannot delete a tag that is assigned to tasks. Detach it first.")
+
     workspace = tag.workspace
     metadata = {"tag_id": tag.id, "tag_name": tag.name}
     log_activity(

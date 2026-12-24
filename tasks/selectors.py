@@ -35,8 +35,15 @@ def get_project_task_by_slug(
     project_slug: str,
     task_slug: str,
     user,
+    include_details: bool = True,
 ) -> Task:
-    return get_user_tasks(user).get(
+    queryset = get_user_tasks(user)
+    if not include_details:
+        # Nested checklist endpoints need only parent identity and permissions.
+        # Do not materialize every tag and checklist item before pagination or
+        # individual item lookup.
+        queryset = queryset.prefetch_related(None)
+    return queryset.get(
         project__workspace__slug=workspace_slug,
         project__slug=project_slug,
         slug=task_slug,

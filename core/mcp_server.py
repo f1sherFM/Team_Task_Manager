@@ -254,7 +254,8 @@ async def ttm_close_task(
     name="ttm_apply_request",
     description=(
         "Apply a structured, batch, markdown, or bilingual request directly "
-        "through the TTM agent layer. Use preview=True for name discovery; "
+        "through the TTM agent layer. Use preview=True for name discovery "
+        "(task: title:<exact title> or task: slug:<slug> to disambiguate); "
         "writes require exact id:<pk> refs."
     ),
 )
@@ -274,7 +275,9 @@ async def ttm_apply_request(
 @server.tool(
     name="ttm_apply_file",
     description=(
-        "Apply a local brief file. Preview resolves names; writes require exact id:<pk> refs."
+        "Apply a local brief file. Preview resolves names, optionally with "
+        "task: title:<exact title>; "
+        "writes require exact id:<pk> refs."
     ),
 )
 async def ttm_apply_file(

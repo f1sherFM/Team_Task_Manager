@@ -120,6 +120,75 @@ class AgentCreateReleaseTests(TestCase):
             resolve_task(project=self.project, task_ref="Human readable task"), title_task
         )
 
+    def test_explicit_read_title_distinguishes_retired_slug_and_still_requires_write_id(self):
+        from asgiref.sync import async_to_sync
+
+        from core.mcp_server import ttm_apply_request
+
+        original = self._agent_task("alpha")
+        retired_slug = original.slug
+        delete_task(task=original, actor=self.owner)
+        replacement = self._agent_task("alpha")
+        with self.assertRaisesMessage(DomainError, "has been retired"):
+            resolve_task(project=self.project, task_ref=retired_slug)
+        with self.assertRaisesMessage(DomainError, "has been retired"):
+            resolve_task(project=self.project, task_ref=f"slug:{retired_slug}")
+        self.assertEqual(
+            resolve_task(project=self.project, task_ref=f"slug:{replacement.slug}"),
+            replacement,
+        )
+
+        request_text = (
+            "action: update_task\n"
+            f"workspace: {stable_ref(self.workspace)}\n"
+            f"project: {stable_ref(self.project)}\n"
+            "task: title:alpha\nstatus: done"
+        )
+        stdout = StringIO()
+        call_command(
+            "agent_capture_request",
+            actor=self.owner.username,
+            request=request_text,
+            preview=True,
+            stdout=stdout,
+        )
+        self.assertEqual(json.loads(stdout.getvalue())[0]["task_ref"], stable_ref(replacement))
+        mcp_preview = async_to_sync(ttm_apply_request)(
+            actor_ref=self.owner.username, request_text=request_text, preview=True
+        )
+        self.assertEqual(mcp_preview[0]["task_ref"], stable_ref(replacement))
+        with self.assertRaisesMessage(CommandError, "require an exact id:<pk>"):
+            call_command(
+                "agent_capture_request",
+                actor=self.owner.username,
+                request=request_text,
+                stdout=StringIO(),
+            )
+        with self.assertRaisesMessage(ValueError, "require an exact id:<pk>"):
+            async_to_sync(ttm_apply_request)(
+                actor_ref=self.owner.username, request_text=request_text
+            )
+        replacement.refresh_from_db()
+        self.assertEqual(replacement.status, TaskStatus.TODO)
+
+        # Even a live slug collision can be disambiguated on read without
+        # silently preferring that route over the explicitly requested title.
+        live_slug_task = self._agent_task("Release Notes")
+        live_title_task = self._agent_task(live_slug_task.slug)
+        self.assertEqual(
+            resolve_task(project=self.project, task_ref=f"slug:{live_slug_task.slug}"),
+            live_slug_task,
+        )
+        self.assertEqual(
+            resolve_task(project=self.project, task_ref=f"title:{live_slug_task.slug}"),
+            live_title_task,
+        )
+
+        # A later duplicate cannot be picked by the explicit title either.
+        self._agent_task("ALPHA")
+        with self.assertRaisesMessage(DomainError, "is ambiguous"):
+            resolve_task(project=self.project, task_ref="title:alpha")
+
     def test_title_and_slug_writes_fail_closed_even_when_successor_matches(self):
         original = self._agent_task("Release notes")
         old_title, old_slug = original.title, original.slug

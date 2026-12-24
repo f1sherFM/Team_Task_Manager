@@ -12,6 +12,9 @@
     var pendingStatusChanges = new Map(); // numeric task id -> XHR or drag token
     var pendingBoardWrites = 0;
     var boardRefreshNeeded = false;
+    var boardWriteGeneration = 0;
+    var boardReadGenerations = new WeakMap();
+    var reconciliationScheduled = false;
 
     function getCsrfToken() {
         var bodyHeaders = document.body.getAttribute('hx-headers');
@@ -141,6 +144,37 @@
         }
     }
 
+    // A GET may have read the former state even if it completes after a
+    // committed mutation. Reject that response (including OOB swaps/history),
+    // then reconcile against the current filters after HTMX settles the request.
+    function trackBoardRead(detail) {
+        var target = detail.target;
+        if (!detail.xhr || !detail.requestConfig || detail.requestConfig.verb !== 'get' || !target) return;
+        if (target.id === 'tasks-view-container' || target.id === 'task-list-container' ||
+            (target.id && target.id.indexOf('kanban-cards-') === 0)) {
+            boardReadGenerations.set(detail.xhr, boardWriteGeneration);
+        }
+    }
+
+    function rejectStaleBoardRead(evt) {
+        var generation = boardReadGenerations.get(evt.detail.xhr);
+        if (generation === undefined || generation === boardWriteGeneration ||
+            evt.detail.shouldSwap === false) return false;
+        evt.preventDefault();
+        if (!reconciliationScheduled) {
+            reconciliationScheduled = true;
+            setTimeout(function () {
+                reconciliationScheduled = false;
+                requestBoardRefresh();
+            }, 0);
+        }
+        return true;
+    }
+
+    function confirmBoardWrite() {
+        boardWriteGeneration += 1;
+    }
+
     function hasActiveFilters() {
         var filterForm = document.getElementById('task-filter-form');
         if (!filterForm) return false;
@@ -239,10 +273,15 @@
         var menuItems = cardEl.querySelectorAll('.dropdown-item');
         menuItems.forEach(function (item) {
             var vals = item.getAttribute('hx-vals');
-            if (vals && vals.indexOf(newStatus) !== -1) {
+            var active = false;
+            try { active = vals && JSON.parse(vals).status === newStatus; } catch (e) { /* invalid markup */ }
+            var checkmark = item.querySelector('.task-status-checkmark');
+            if (active) {
                 item.classList.add('active');
+                if (checkmark) checkmark.classList.remove('d-none');
             } else {
                 item.classList.remove('active');
+                if (checkmark) checkmark.classList.add('d-none');
             }
         });
     }
@@ -401,6 +440,7 @@
                             throw new Error('STALE_TASK');
                         }
                         // Confirmed success for the exact dragged identity.
+                        confirmBoardWrite();
                         itemEl.removeAttribute('data-busy');
                         itemEl.classList.remove('opacity-75');
                         if (!isCurrentBoard(fromList, toList, oldStatus, newStatus)) {
@@ -652,6 +692,7 @@
             return;
         }
 
+        confirmBoardWrite();
         // The source form may have disappeared in an outer board swap. Clear the
         // replacement only if it still contains the acknowledged title AND priority.
         var form = liveQuickAddForm(pending);
@@ -697,14 +738,24 @@
         pendingStatusChanges.set(id, xhr);
         beginBoardWrite();
         var detached = false;
+        var confirmed = false;
+        function confirmStatusWrite() {
+            if (!confirmed && xhr.status >= 200 && xhr.status < 300 &&
+                !xhr.getResponseHeader('HX-Redirect')) {
+                confirmed = true;
+                confirmBoardWrite();
+            }
+        }
         function beforeLoad(event) {
             if (event.detail.xhr !== xhr) return;
+            confirmStatusWrite();
             detached = source.isConnected === false;
             if (detached) preserveRedirectDraft(event);
         }
         function complete() {
             if (pendingStatusChanges.get(id) !== xhr) return;
             pendingStatusChanges.delete(id);
+            confirmStatusWrite();
             source.removeEventListener('htmx:beforeOnLoad', beforeLoad);
             disabledButtons.forEach(function (button) { button.disabled = false; });
             if (detached && xhr.status >= 200 && xhr.status < 300 &&
@@ -731,6 +782,7 @@
     });
 
     document.addEventListener('htmx:beforeSwap', function (evt) {
+        if (rejectStaleBoardRead(evt)) return;
         var target = evt.detail.target;
         if (target && target.id === 'tasks-view-container' && evt.detail.shouldSwap !== false) {
             captureBoardDrafts();
@@ -760,6 +812,7 @@
     });
 
     document.addEventListener('htmx:beforeRequest', function (evt) {
+        trackBoardRead(evt.detail);
         if (trackStatusChange(evt)) return;
         var form = quickAddForm(evt.detail.elt);
         var xhr = evt.detail.xhr;

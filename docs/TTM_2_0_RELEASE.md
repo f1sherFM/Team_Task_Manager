@@ -35,3 +35,8 @@ The complete production backup/restore and platform deployment remain operator c
 ### Permanent task deletion and discussion ownership
 
 Workspace owners/admins retain the ability to permanently delete a task. A regular task creator may permanently delete their own task only when it has no comments by another user, including retained soft-deleted comments. Otherwise, archive it to retain its discussion. This rule is checked again after locking the project and task; comments added concurrently cannot bypass the permission check.
+
+
+### Tag catalog deletion and archived classification
+
+`DELETE /api/workspaces/{slug}/tags/{tag_id}/` accepts unused tags only. An assigned tag returns HTTP 400; the Django admin reports the same domain error. Detach it explicitly from all tasks before retrying deletion. Archived tasks or projects must be restored by an authorized user before changing those assignments. The assignment/delete row-lock protocol prevents races from silently removing newly committed associations. Tag name and color remain shared workspace catalog metadata: renaming or recoloring a tag updates its presentation everywhere, including archived tasks, without deleting their classification links.

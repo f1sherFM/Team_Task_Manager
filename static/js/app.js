@@ -8,6 +8,9 @@
         // Never cache authenticated HTML in localStorage. Browser history can
         // still restore via a fresh authorized request; purge legacy snapshots.
         window.htmx.config.historyCacheSize = 0;
+        // Full navigation on a cache miss restores the document, CSRF headers,
+        // auth redirect and startup handlers, not just a body fragment.
+        window.htmx.config.refreshOnHistoryMiss = true;
         try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* storage disabled */ }
     }
 

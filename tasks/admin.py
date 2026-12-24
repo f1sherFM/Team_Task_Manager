@@ -157,7 +157,7 @@ class TaskAdmin(DomainSafeAdmin):
     actions = ("archive_selected_tasks", "restore_selected_tasks")
     inlines = [TaskChecklistItemInline]
 
-    @admin.action(description="Archive selected tasks")
+    @admin.action(description="Archive selected tasks", permissions=["change"])
     def archive_selected_tasks(self, request, queryset):
         success_count = 0
         for task in sorted(queryset, key=lambda task: (task.project_id, task.pk)):
@@ -177,7 +177,7 @@ class TaskAdmin(DomainSafeAdmin):
                 level=messages.SUCCESS,
             )
 
-    @admin.action(description="Restore selected tasks")
+    @admin.action(description="Restore selected tasks", permissions=["change"])
     def restore_selected_tasks(self, request, queryset):
         success_count = 0
         for task in sorted(queryset, key=lambda task: (task.project_id, task.pk)):

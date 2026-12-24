@@ -33,7 +33,7 @@
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
                             <span>To Do</span>
-                            {% if task.status == "todo" %}&#10003;{% endif %}
+                            <span class="task-status-checkmark{% if task.status != 'todo' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
                     <li>
@@ -48,7 +48,7 @@
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
                             <span>In Progress</span>
-                            {% if task.status == "in_progress" %}&#10003;{% endif %}
+                            <span class="task-status-checkmark{% if task.status != 'in_progress' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
                     <li>
@@ -63,7 +63,7 @@
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
                             <span>Done</span>
-                            {% if task.status == "done" %}&#10003;{% endif %}
+                            <span class="task-status-checkmark{% if task.status != 'done' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
                 </ul>

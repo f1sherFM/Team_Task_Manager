@@ -71,7 +71,7 @@ function fixture({view = 'list', userId = '7', savedSession = storage(), multipl
         window: {location: {pathname: '/workspace/project/tasks/'},
             htmx: {ajax: (...args) => {requests.push(args);}, trigger: (...args) => refreshes.push(args)},
             ttm: {showToast: (...args) => toasts.push(args)}},
-        URLSearchParams, FormData: class {entries() {return []; } [Symbol.iterator]() {return this.entries()[Symbol.iterator]();}},
+        setTimeout, URLSearchParams, FormData: class {entries() {return []; } [Symbol.iterator]() {return this.entries()[Symbol.iterator]();}},
     });
     function emit(name, event = {}) {for (const handler of events[name] || []) handler(event);}
     function clickView(mode) {
@@ -341,6 +341,18 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
         ? make('due', {title:'Due date'}, 'text-body-secondary')
         : make('due', {title:'Due date (Overdue!)'}, 'text-danger', 'fw-bold');
     b.querySelector = selector => selector === '.kanban-task-due-date' ? due : null;
+    function makeMenu(status) {
+        return {
+            getAttribute:name=>name==='hx-vals'?JSON.stringify({status}):null,
+            classList:classes(...(status===fromStatus?['active']:[])),
+            checkmark:{classList:classes(...(status===fromStatus?[]:['d-none']))},
+            querySelector(selector){return selector === '.task-status-checkmark' ? this.checkmark : null;},
+        };
+    }
+    const boardItems = statuses.map(makeMenu);
+    const listItems = statuses.map(makeMenu);
+    b.querySelectorAll = selector => selector === '.dropdown-item' ? boardItems : [];
+    ids['task-card-2'] = {querySelector:()=>null, querySelectorAll:sel=>sel === '.dropdown-item' ? listItems : [], remove(){}};
     ids['tasks-view-container'] = make('tasks-view-container', {'data-user-id': '7'});
     ['kanban-board-view','task-list-view','view-mode-board-btn','view-mode-list-btn'].forEach(id => ids[id] = make(id));
     ids['task-filter-form'] = {
@@ -390,7 +402,7 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
         window: {location:{pathname:'/task/'},
             htmx:{trigger: (...args)=>refreshes.push(args)},
             ttm:{showToast:(...args)=>toasts.push(args)}},
-        URLSearchParams, FormData: class {entries() {return Object.entries(filters)[Symbol.iterator]();}},
+        setTimeout, URLSearchParams, FormData: class {entries() {return Object.entries(filters)[Symbol.iterator]();}},
         Sortable:{create: (el,opts) => {callbacks[el.id]=opts; return {destroy(){}};}},
         fetch: (url, opts) => {
             requests.push({url,opts});
@@ -416,7 +428,17 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
         ids['column-count-done'].textContent='1';
         for (const fn of events['htmx:afterRequest'] || []) fn({detail});
     }
-    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids,quickAddDuringMove,resolveDrag,due};
+    function beginRead(target = ids['tasks-view-container']) {
+        const xhr = {};
+        const detail = {elt:ids['task-filter-form'],xhr,target,requestConfig:{verb:'get'}};
+        for (const fn of events['htmx:beforeRequest'] || []) fn({detail,preventDefault(){}});
+        return () => {
+            let prevented = false;
+            for (const fn of events['htmx:beforeSwap'] || []) fn({detail:{...detail,shouldSwap:true},preventDefault(){prevented=true;}});
+            return prevented;
+        };
+    }
+    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids,quickAddDuringMove,resolveDrag,due,beginRead,boardItems,listItems};
 }
 
 test('wrong response ID and stale HTTP response both roll back exact original order', async () => {
@@ -479,4 +501,39 @@ test('confirmed drag updates overdue date style in both directions without extra
     assert.equal(reopened.due.classList.contains('text-body-secondary'), false);
     assert.equal(reopened.due.getAttribute('title'), 'Due date (Overdue!)');
     assert.equal(reopened.refreshes.length, 0);
+});
+
+
+test('a held board/list/column GET cannot overwrite a confirmed drag; a fresh read is allowed', async () => {
+    const f = dragFixture();
+    const heldBoard = f.beginRead();
+    const heldList = f.beginRead({id:'task-list-container'});
+    const heldColumn = f.beginRead(f.to);
+    await f.move();
+    assert.equal(f.refreshes.length, 0);
+    assert.equal(heldBoard(), true);
+    assert.equal(heldList(), true);
+    assert.equal(heldColumn(), true);
+    assert.equal(f.beginRead()(), false);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    assert.equal(f.refreshes.length, 1);
+});
+
+test('confirmed drag synchronizes the visible status checkmark on both card renderings', async () => {
+    const f = dragFixture();
+    await f.move();
+    for (const items of [f.boardItems, f.listItems]) {
+        assert.deepEqual(items.map(item => item.classList.contains('active')), [false,false,true]);
+        assert.deepEqual(items.map(item => item.checkmark.classList.contains('d-none')), [true,true,false]);
+    }
+});
+
+test('history restoration reloads entire document instead of restoring cached HTML', () => {
+    const app = fs.readFileSync(path.join(__dirname, '../../static/js/app.js'), 'utf8');
+    const config = {};
+    const localStorage = storage({'htmx-history-cache':'private'});
+    vm.runInNewContext(app, {window:{htmx:{config}}, localStorage,document:{addEventListener(){}}});
+    assert.equal(config.historyCacheSize, 0);
+    assert.equal(config.refreshOnHistoryMiss, true);
+    assert.equal(localStorage.getItem('htmx-history-cache'), null);
 });

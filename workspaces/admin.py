@@ -1,5 +1,8 @@
 from django.contrib import admin
+from django.db import transaction
 
+from projects.models import Project
+from projects.services import lock_projects_for_cascade
 from workspaces.models import Invitation, Membership, Workspace
 
 
@@ -13,6 +16,17 @@ class WorkspaceAdmin(admin.ModelAdmin):
         if obj is not None:
             return (*self.readonly_fields, "owner")
         return self.readonly_fields
+
+    @transaction.atomic
+    def delete_model(self, request, obj):
+        lock_projects_for_cascade(Project.objects.filter(workspace_id=obj.pk))
+        super().delete_model(request, obj)
+
+    @transaction.atomic
+    def delete_queryset(self, request, queryset):
+        workspace_ids = list(queryset.values_list("pk", flat=True))
+        lock_projects_for_cascade(Project.objects.filter(workspace_id__in=workspace_ids))
+        super().delete_queryset(request, queryset)
 
 
 @admin.register(Membership)

@@ -10,6 +10,8 @@ from core.permissions import (
     has_membership_role,
 )
 from core.slugs import create_with_unique_slug
+from projects.models import Project
+from projects.services import lock_projects_for_cascade
 from workspaces.models import Invitation, Membership, MembershipRole, Workspace
 
 
@@ -158,6 +160,7 @@ def delete_workspace(*, workspace: Workspace, actor) -> None:
     if not can_delete_workspace(workspace=workspace, user=actor):
         raise DomainError("Workspace deletion requires the current workspace owner.")
 
+    lock_projects_for_cascade(Project.objects.filter(workspace_id=workspace.pk))
     workspace.delete()
 
 

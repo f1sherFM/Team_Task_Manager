@@ -491,6 +491,7 @@ class TaskChecklistListCreateAPIView(generics.ListCreateAPIView):
                 project_slug=self.kwargs["project_slug"],
                 task_slug=self.kwargs["task_slug"],
                 user=self.request.user,
+                include_details=False,
             )
         except Task.DoesNotExist as exc:
             raise Http404("Task not found.") from exc
@@ -517,6 +518,7 @@ class TaskChecklistItemDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
                 project_slug=self.kwargs["project_slug"],
                 task_slug=self.kwargs["task_slug"],
                 user=self.request.user,
+                include_details=False,
             )
         except Task.DoesNotExist as exc:
             raise Http404("Task not found.") from exc
@@ -552,6 +554,7 @@ class TaskChecklistItemToggleAPIView(generics.GenericAPIView):
                 project_slug=self.kwargs["project_slug"],
                 task_slug=self.kwargs["task_slug"],
                 user=self.request.user,
+                include_details=False,
             )
         except Task.DoesNotExist as exc:
             raise Http404("Task not found.") from exc
@@ -585,6 +588,7 @@ class TaskChecklistReorderAPIView(generics.CreateAPIView):
                 project_slug=self.kwargs["project_slug"],
                 task_slug=self.kwargs["task_slug"],
                 user=self.request.user,
+                include_details=False,
             )
         except Task.DoesNotExist as exc:
             raise Http404("Task not found.") from exc

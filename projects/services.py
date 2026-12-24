@@ -8,6 +8,11 @@ from projects.models import Project
 from workspaces.models import Workspace
 
 
+def lock_projects_for_cascade(projects) -> None:
+    """Acquire the project locks in task-writer order before Django cascades."""
+    list(projects.select_for_update().order_by("pk").values_list("pk", flat=True))
+
+
 @transaction.atomic
 def create_project(*, workspace: Workspace, name: str, description: str, created_by) -> Project:
     if not can_create_project(workspace=workspace, user=created_by):

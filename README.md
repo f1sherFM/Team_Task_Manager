@@ -470,6 +470,10 @@ its returned `ref` (or `workspace_ref`, `project_ref`, `task_ref` in results).
 Assignments likewise require the member `ref` from discovery (`id:<pk>`).
 The original human-readable slug result fields remain for display. Review the
 selected object before execution; do not resolve a deleted target by name again.
+In read-only request previews, use `task: title:<exact title>` (case-insensitive,
+must be unique in the project) to discover a current task whose title collides
+with another task's live or retired slug. Use `task: slug:<slug>` for an exact
+route lookup without a title fallback. Both forms are rejected for writes.
 
 Useful commands:
 

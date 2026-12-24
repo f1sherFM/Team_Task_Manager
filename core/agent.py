@@ -770,11 +770,32 @@ def resolve_task(*, project: Project, task_ref: str, strict: bool = False):
     if strict or task_ref.strip().startswith("id:"):
         return _resolve_stable_ref(queryset=queryset, reference=task_ref, kind="Task")
     task_ref = task_ref.strip()
+    # Read-only callers can explicitly distinguish an intended title from a
+    # route. The strict write branch above never accepts either prefix.
+    if task_ref.startswith("title:"):
+        title = task_ref.removeprefix("title:").strip()
+        if not title:
+            raise DomainError("An explicit task title must not be empty.")
+        matches = list(queryset.filter(title__iexact=title)[:2])
+        if len(matches) > 1:
+            raise DomainError(f'Task title "{title}" is ambiguous; use an exact ID.')
+        if matches:
+            return matches[0]
+        raise DomainError(f'Task title "{title}" was not found in project "{project.slug}".')
+
+    explicit_slug = task_ref.startswith("slug:")
+    if explicit_slug:
+        task_ref = task_ref.removeprefix("slug:").strip()
     task = queryset.filter(slug=task_ref).first()
     if task is not None:
         return task
     if is_task_url_reserved(project=project, slug=task_ref):
-        raise DomainError(f'Task reference "{task_ref}" has been retired.')
+        raise DomainError(
+            f'Task reference "{task_ref}" has been retired. '
+            "Use title:<title> only to explicitly discover a current task by title."
+        )
+    if explicit_slug:
+        raise DomainError(f'Task slug "{task_ref}" was not found in project "{project.slug}".')
     exact = list(queryset.filter(title__iexact=task_ref)[:2])
     if len(exact) > 1:
         raise DomainError(f'Task reference "{task_ref}" is ambiguous.')

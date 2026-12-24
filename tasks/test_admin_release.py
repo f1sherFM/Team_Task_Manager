@@ -290,12 +290,22 @@ class TaskAdminReleaseTests(TestCase):
         )
         self.assertTrue(TaskChecklistItem.objects.filter(pk=self.item.pk).exists())
 
-    def test_mixed_tag_delete_rolls_back_first_association_and_audit(self):
-        self.task.tags.add(self.tag)
+    def test_mixed_tag_delete_rolls_back_first_tag_and_audit(self):
+        # Unused tag is individually deletable, but the second selected tag
+        # fails the domain permission check after the first deletion.
         self._assert_bulk_rejection_is_atomic(
             TaskTag, self.tag, self.joined_tag, "Only workspace admins can manage tags"
         )
-        self.assertTrue(self.task.tags.filter(pk=self.tag.pk).exists())
+
+    def test_mixed_tag_delete_preserves_attached_tag_and_rolls_back_unused_tag(self):
+        attached = create_task_tag(workspace=self.own, name="Attached", actor=self.staff)
+        self.task.tags.add(attached)
+        # First selected unused tag is deletable, but the second attached tag
+        # may not be cascaded. The entire batch must roll back.
+        self._assert_bulk_rejection_is_atomic(
+            TaskTag, self.tag, attached, "Detach it first"
+        )
+        self.assertTrue(self.task.tags.filter(pk=attached.pk).exists())
 
     def test_mixed_checklist_delete_rolls_back_first_item_and_audit(self):
         archived_task = self._create_task(self.project, "Archived checklist task", self.staff)
