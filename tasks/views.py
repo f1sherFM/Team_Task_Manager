@@ -325,6 +325,9 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
                 user=request.user,
             )
             is_workspace_admin = has_membership_role(membership, "owner", "admin")
+            status_context = request.POST.get("status_context", "detail")
+            if status_context not in ("board", "list", "detail"):
+                status_context = "detail"
             response = render(
                 request,
                 "tasks/partials/task_status_dropdown.html",
@@ -332,6 +335,7 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
                     "task": self.task,
                     "can_change_status": True,
                     "is_workspace_admin": is_workspace_admin,
+                    "status_context": status_context,
                 },
             )
             response["HX-Trigger"] = "taskStatusChanged"
@@ -434,6 +438,7 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
 
         if is_htmx:
             filter_search = request.POST.get("filter_search", "").strip() or None
+            filter_status = request.POST.get("filter_status", "").strip() or None
             filter_priority = request.POST.get("filter_priority", "").strip() or None
             filter_assignee = request.POST.get("filter_assignee", "").strip() or None
             filter_tag = request.POST.get("filter_tag", "").strip() or None
@@ -451,6 +456,7 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
             try:
                 filtered_qs = filter_tasks(
                     filtered_qs,
+                    status_value=filter_status,
                     priority=filter_priority,
                     assignee_id=filter_assignee,
                     tag_slug=filter_tag,
@@ -459,12 +465,15 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                     search=filter_search,
                 )
             except ValueError:
-                filtered_qs = filter_tasks(filtered_qs, is_archived=is_archived)
+                filtered_qs = filter_tasks(
+                    filtered_qs, status_value=filter_status, is_archived=is_archived
+                )
 
             matches_filters = filtered_qs.filter(id=task.id).exists()
 
             if not matches_filters:
                 response = HttpResponse("", status=200)
+                response["X-TTM-Task-Created"] = "true"
                 response["HX-Trigger"] = json.dumps(
                     {"showMessage": "Task created (hidden by active filters)."}
                 )
@@ -486,6 +495,7 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                     "is_new_card": True,
                 },
             )
+            response["X-TTM-Task-Created"] = "true"
             response["HX-Trigger"] = json.dumps({"showMessage": "Task created."})
             return response
 

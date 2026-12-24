@@ -19,7 +19,8 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name="task",
             name="is_archived",
-            field=models.BooleanField(default=False),
+            # Keep old application INSERTs compatible from this migration onward.
+            field=models.BooleanField(default=False, db_default=False),
         ),
         migrations.CreateModel(
             name="TaskChecklistItem",

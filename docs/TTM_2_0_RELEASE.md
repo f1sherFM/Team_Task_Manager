@@ -1,0 +1,31 @@
+# TTM 2.0 deployment and recovery
+
+## Before deployment
+
+- Take and verify a restorable PostgreSQL backup (including the current migration recorder) before the release. Test a restore into a separate database, not production.
+- Check the pending migration plan against that database and validate available disk space and long-running transactions. The release adds `Task.is_archived`, tags, checklists, their relationships and indexes.
+- For a large existing task table, schedule a maintenance window: the current migration creates a regular index, not a concurrent index. A two-second lock wait limit bounds each *wait*, not the duration of a migration that already obtained its locks.
+- Keep a known-good 2.0 application artifact and its configuration for application-only recovery. Do not mix migration commands from different code versions.
+
+## Release and failure behavior
+
+Render Free runs `python manage.py migrate_for_deploy --no-input` before Gunicorn starts. Docker uses the same migration command. On PostgreSQL it sets `lock_timeout = '2s'` on the actual migration connection; the web-server workers do not inherit that session setting. SQLite local development can continue to use ordinary Django migrations.
+
+The corrected `tasks.0003` installs `is_archived BOOLEAN NOT NULL DEFAULT false` in a single migration. Django's Python-only `default=False` would otherwise be removed from the database after adding the column. On databases that already applied the earlier form of `0003` and `0004`, the additive `0005` checks the physical column default and repairs it without dropping the new tables, relationships, or rows. New databases already have that default, so `0005` has nothing to repair.
+
+If PostgreSQL cannot acquire the migration lock in two seconds, the migration fails and the startup command does not start Gunicorn. Investigate the blocking transaction, verify which migrations have been applied and retry only after it has cleared. Do not remove the timeout or blindly fake migrations. After a successful deployment, check `python manage.py migrate --check`, `/healthz/`, `/readyz/`, and an authenticated task creation and archive workflow.
+
+## Recovery / rollback without dropping accepted data
+
+**Never reverse `tasks.0003` or `tasks.0004` in a live database to roll back the application.** Reversing `0003` removes persisted archive flags, tags, checklist data and their relationships. A mere pre-release database restore after accepting 2.0 writes would also discard those writes.
+
+If a deployed application fails:
+
+1. Stop or gate incoming writes during investigation. Take a new verified backup of the current database, including accepted 2.0 data.
+2. If a migration timed out, inspect `python manage.py showmigrations tasks`, resolve the blocker and retry `migrate_for_deploy`. Do not start the new app on a partially applied schema.
+3. For an application fault after schema upgrade, leave the schema at `0005` and redeploy a previously validated **2.0-compatible** app artifact that retains the authenticated, membership-scoped summary and archived-task permission checks. Prefer a forward fix when such an artifact is unavailable. The older `master` application must not be put back into public service unmodified: it lacks those privacy and archive protections. Keep maintenance mode (or serve a verified compatible artifact) rather than expose the old summary or allow legacy writes to archived tasks solely because inserts are database-compatible.
+4. Verify readiness, a new task insert, prior archive flags, and existing tag and checklist relationships before resuming incoming writes.
+
+Regression `tasks.test_rollout_release.ArchiveDefaultRolloutTests` proves that historical `0002` task inserts succeed immediately after corrected `0003` and after `0005`, without providing `is_archived`, and that upgrading an existing schema with a missing default preserves already-accepted archive flags, tags and checklist data. This demonstrates database-level compatibility and an additive repair; it does not certify every legacy application operation against the new schema. `DeploymentMigrationTimeoutTests` exercises the deployment command against an actual PostgreSQL lock, checks that the migration fails safely, then verifies that it can be retried after releasing the blocker.
+
+The complete production backup/restore and platform deployment remain operator checks; no migration is run on production by these regression tests.

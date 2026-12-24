@@ -4,7 +4,7 @@
       hx-get="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}"
       hx-target="#tasks-view-container"
       hx-swap="outerHTML"
-      hx-trigger="input delay:300ms from:#task-search-input, change from:select, taskStatusChanged from:body"
+      hx-trigger="input changed delay:300ms from:#task-search-input, change target:select, taskStatusChanged from:body"
       hx-sync="closest form:replace"
       hx-push-url="true"
       hx-indicator="#filter-spinner"
@@ -79,17 +79,15 @@
                 <option value="all" {% if current_filters.is_archived == "all" %}selected{% endif %}>All</option>
             </select>
         </div>
-        {% if current_filters.search or current_filters.status or current_filters.priority or current_filters.assignee or current_filters.tag or current_filters.is_overdue or current_filters.is_archived != "0" and current_filters.is_archived %}
-            <div class="col-auto ms-auto">
-                <a href="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}"
-                   class="btn btn-sm btn-outline-secondary btn-clear-filters"
-                   hx-get="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}?clear=1"
-                   hx-target="#tasks-view-container"
-                   hx-swap="outerHTML"
-                   hx-push-url="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}">
-                    Clear
-                </a>
-            </div>
-        {% endif %}
+        <div class="col-auto ms-auto">
+            <a href="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}"
+               class="btn btn-sm btn-outline-secondary btn-clear-filters"
+               hx-get="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}?clear=1"
+               hx-target="#tasks-view-container"
+               hx-swap="outerHTML"
+               hx-push-url="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}">
+                Clear
+            </a>
+        </div>
     </div>
 </form>

@@ -83,7 +83,7 @@ class Task(models.Model):
         null=True,
     )
     due_date = models.DateField(blank=True, null=True)
-    is_archived = models.BooleanField(default=False)
+    is_archived = models.BooleanField(default=False, db_default=False)
     tags = models.ManyToManyField(
         TaskTag,
         related_name="tasks",

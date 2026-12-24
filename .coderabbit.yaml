@@ -13,8 +13,8 @@ reviews:
   sequence_diagrams: true
 
   path_filters:
-    - "!**/migrations/**"
-    - "!**/static/**"
+    # Review schema migrations and first-party JS; exclude bundled libraries.
+    - "!**/static/vendor/**"
     - "!**/staticfiles/**"
     - "!**/htmlcov/**"
     - "!**/*.sqlite3"

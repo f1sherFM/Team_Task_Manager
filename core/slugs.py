@@ -14,12 +14,14 @@ def generate_unique_slug(
     scope: dict | None = None,
 ) -> str:
     base_slug = generate_slug(value) or "item"
-    slug = base_slug
+    max_length = model._meta.get_field(slug_field).max_length
+    slug = base_slug[:max_length].rstrip("-")
     counter = 2
     filters = scope or {}
 
     while model.objects.filter(**filters, **{slug_field: slug}).exists():
-        slug = f"{base_slug}-{counter}"
+        suffix = f"-{counter}"
+        slug = f"{base_slug[:max_length - len(suffix)].rstrip('-')}{suffix}"
         counter += 1
 
     return slug

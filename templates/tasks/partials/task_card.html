@@ -27,7 +27,7 @@
             {% endif %}
 
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                {% include "tasks/partials/task_status_dropdown.html" with task=task can_change_status=can_change_status %}
+                {% include "tasks/partials/task_status_dropdown.html" with task=task can_change_status=can_change_status status_context="list" %}
                 <span class="badge text-bg-light border text-secondary">{{ task.assignee.username|default:"Unassigned" }}</span>
                 {% if task.checklist_items.all %}
                     <span class="badge text-bg-light border text-muted small" title="Checklist progress">

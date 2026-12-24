@@ -37,6 +37,7 @@
                             {% csrf_token %}
                             <input type="hidden" name="status" value="{{ column.status }}">
                             <input type="hidden" name="filter_search" value="{{ current_filters.search }}">
+                            <input type="hidden" name="filter_status" value="{{ current_filters.status }}">
                             <input type="hidden" name="filter_priority" value="{{ current_filters.priority }}">
                             <input type="hidden" name="filter_assignee" value="{{ current_filters.assignee }}">
                             <input type="hidden" name="filter_tag" value="{{ current_filters.tag }}">

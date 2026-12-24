@@ -21,6 +21,44 @@ from workspaces.models import Workspace
 UNSET = object()
 
 
+def _lock_project_for_write(project_id: int) -> Project:
+    # Parent first, then task, then any checklist/comment row. This also keeps
+    # a project's archive transition and task writes from crossing each other.
+    try:
+        return (
+            Project.objects.select_for_update(of=("self",))
+            .select_related("workspace")
+            .get(pk=project_id)
+        )
+    except Project.DoesNotExist as exc:
+        raise DomainError("Project no longer exists.") from exc
+
+
+def lock_task_for_write(*, task: Task) -> Task:
+    """Reload the task under the shared write-lock protocol inside atomic()."""
+    project = _lock_project_for_write(task.project_id)
+    try:
+        locked_task = Task.objects.select_for_update(of=("self",)).get(
+            pk=task.pk, project_id=project.pk
+        )
+    except Task.DoesNotExist as exc:
+        raise DomainError("Task no longer exists.") from exc
+    locked_task.project = project
+    return locked_task
+
+
+def _lock_checklist_item_for_write(item: TaskChecklistItem) -> TaskChecklistItem:
+    task = lock_task_for_write(task=item.task)
+    try:
+        locked_item = TaskChecklistItem.objects.select_for_update().get(
+            pk=item.pk, task=task
+        )
+    except TaskChecklistItem.DoesNotExist as exc:
+        raise DomainError("Checklist item no longer exists.") from exc
+    locked_item.task = task
+    return locked_item
+
+
 @transaction.atomic
 def create_task(
     *,
@@ -34,6 +72,7 @@ def create_task(
     tags: list[TaskTag] | None = None,
     status: str = TaskStatus.TODO,
 ) -> Task:
+    project = _lock_project_for_write(project.pk)
     if project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -106,6 +145,7 @@ def create_task(
 
 @transaction.atomic
 def assign_task(*, task: Task, assignee, actor) -> Task:
+    task = lock_task_for_write(task=task)
     if task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -140,6 +180,7 @@ def change_task_status(*, task: Task, status: str, actor) -> Task:
     if status not in TaskStatus.values:
         raise DomainError(f"Invalid task status '{status}'.")
 
+    task = lock_task_for_write(task=task)
     if task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -235,6 +276,7 @@ def bulk_update_tasks(
     return updated_tasks
 
 
+@transaction.atomic
 def update_task_details(
     *,
     task: Task,
@@ -244,6 +286,7 @@ def update_task_details(
     priority=UNSET,
     due_date=UNSET,
 ) -> Task:
+    task = lock_task_for_write(task=task)
     if task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -274,11 +317,7 @@ def update_task_details(
 
 @transaction.atomic
 def archive_task(*, task: Task, actor) -> Task:
-    locked_task = (
-        Task.objects.select_for_update()
-        .select_related("project__workspace")
-        .get(id=task.id)
-    )
+    locked_task = lock_task_for_write(task=task)
     if locked_task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -303,11 +342,7 @@ def archive_task(*, task: Task, actor) -> Task:
 
 @transaction.atomic
 def restore_task(*, task: Task, actor) -> Task:
-    locked_task = (
-        Task.objects.select_for_update()
-        .select_related("project__workspace")
-        .get(id=task.id)
-    )
+    locked_task = lock_task_for_write(task=task)
     if locked_task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -332,6 +367,7 @@ def restore_task(*, task: Task, actor) -> Task:
 
 @transaction.atomic
 def delete_task(*, task: Task, actor) -> None:
+    task = lock_task_for_write(task=task)
     if task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
@@ -378,6 +414,8 @@ def create_task_tag(
     clean_name = name.strip()
     if not clean_name:
         raise DomainError("Tag name cannot be empty.")
+    if len(clean_name) > 50:
+        raise DomainError("Tag name cannot exceed 50 characters.")
 
     clean_color = color.strip().lower()
     try:
@@ -432,6 +470,8 @@ def update_task_tag(
         clean_name = name.strip()
         if not clean_name:
             raise DomainError("Tag name cannot be empty.")
+        if len(clean_name) > 50:
+            raise DomainError("Tag name cannot exceed 50 characters.")
         if tag.workspace.tags.filter(name__iexact=clean_name).exclude(id=tag.id).exists():
             raise DomainError(f"Tag with name '{clean_name}' already exists in this workspace.")
         if tag.name != clean_name:
@@ -487,6 +527,7 @@ def delete_task_tag(*, tag: TaskTag, actor) -> None:
 
 @transaction.atomic
 def assign_tag_to_task(*, task: Task, tag: TaskTag, actor) -> Task:
+    task = lock_task_for_write(task=task)
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
@@ -507,6 +548,7 @@ def assign_tag_to_task(*, task: Task, tag: TaskTag, actor) -> Task:
 
 @transaction.atomic
 def remove_tag_from_task(*, task: Task, tag: TaskTag, actor) -> Task:
+    task = lock_task_for_write(task=task)
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
@@ -524,6 +566,7 @@ def remove_tag_from_task(*, task: Task, tag: TaskTag, actor) -> Task:
 
 @transaction.atomic
 def set_task_tags(*, task: Task, tags: list[TaskTag], actor) -> Task:
+    task = lock_task_for_write(task=task)
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
@@ -557,11 +600,7 @@ def add_checklist_item(
     position: int | None = None,
     is_completed: bool = False,
 ) -> TaskChecklistItem:
-    locked_task = (
-        Task.objects.select_for_update()
-        .select_related("project__workspace")
-        .get(id=task.id)
-    )
+    locked_task = lock_task_for_write(task=task)
     if not can_update_task(task=locked_task, user=actor):
         raise DomainError("Permission denied to update task checklist.")
 
@@ -602,11 +641,7 @@ def update_checklist_item(
     text: str = UNSET,
     is_completed: bool = UNSET,
 ) -> TaskChecklistItem:
-    locked_item = (
-        TaskChecklistItem.objects.select_for_update()
-        .select_related("task__project__workspace")
-        .get(id=item.id)
-    )
+    locked_item = _lock_checklist_item_for_write(item)
     if not can_update_task(task=locked_item.task, user=actor):
         raise DomainError("Permission denied to update task checklist.")
 
@@ -644,11 +679,7 @@ def update_checklist_item(
 
 @transaction.atomic
 def toggle_checklist_item(*, item: TaskChecklistItem, actor) -> TaskChecklistItem:
-    locked_item = (
-        TaskChecklistItem.objects.select_for_update()
-        .select_related("task__project__workspace")
-        .get(id=item.id)
-    )
+    locked_item = _lock_checklist_item_for_write(item)
     if not can_update_task(task=locked_item.task, user=actor):
         raise DomainError("Permission denied to update task checklist.")
 
@@ -667,16 +698,13 @@ def toggle_checklist_item(*, item: TaskChecklistItem, actor) -> TaskChecklistIte
 
 @transaction.atomic
 def delete_checklist_item(*, item: TaskChecklistItem, actor) -> None:
-    locked_task = (
-        Task.objects.select_for_update()
-        .select_related("project__workspace")
-        .get(id=item.task_id)
-    )
+    locked_item = _lock_checklist_item_for_write(item)
+    locked_task = locked_item.task
     if not can_update_task(task=locked_task, user=actor):
         raise DomainError("Permission denied to update task checklist.")
 
-    item_id = item.id
-    TaskChecklistItem.objects.filter(id=item_id).delete()
+    item_id = locked_item.id
+    locked_item.delete()
 
     # Re-normalize positions so there are no gaps
     for pos, it in enumerate(locked_task.checklist_items.order_by("position", "id")):
@@ -701,11 +729,7 @@ def reorder_checklist_items(
     item_ids: list[int],
     actor,
 ) -> list[TaskChecklistItem]:
-    locked_task = (
-        Task.objects.select_for_update()
-        .select_related("project__workspace")
-        .get(id=task.id)
-    )
+    locked_task = lock_task_for_write(task=task)
     if not can_update_task(task=locked_task, user=actor):
         raise DomainError("Permission denied to update task checklist.")
 

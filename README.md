@@ -252,7 +252,7 @@ Render behavior:
 
 - installs dependencies in `build.sh`
 - collects static files during build
-- applies migrations on startup for the free web service
+- applies migrations on startup for the free web service, with a two-second PostgreSQL lock timeout on the migration connection
 - starts Gunicorn with a Uvicorn worker after migrations succeed
 - uses `/healthz/` for health checks
 - exposes `/readyz/` for deeper readiness validation
@@ -273,7 +273,9 @@ python manage.py createsuperuser
 Manual Render values:
 
 - Build Command: `bash build.sh`
-- Start Command: `python manage.py migrate --no-input && exec python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind "0.0.0.0:$PORT"`
+- Start Command: `python manage.py migrate_for_deploy --no-input && exec python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind "0.0.0.0:$PORT"`
+
+See the [TTM 2.0 deployment and recovery runbook](docs/TTM_2_0_RELEASE.md) for migration checks, startup failures, and non-destructive rollback.
 
 ### Docker
 
@@ -286,7 +288,7 @@ The repository also includes a production-oriented Docker setup:
 Typical startup flow:
 
 1. wait for database connectivity
-2. `python manage.py migrate --noinput`
+2. `python manage.py migrate_for_deploy --noinput`
 3. `python manage.py collectstatic --noinput`
 4. `gunicorn` on port `8000`
 

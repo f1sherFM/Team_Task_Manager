@@ -1,7 +1,11 @@
 from django import template
 from django.utils import timezone
 
-from core.permissions import can_change_task_status
+from core.permissions import (
+    can_change_task_status,
+    can_change_task_status_for_membership,
+    get_workspace_membership,
+)
 
 register = template.Library()
 
@@ -51,3 +55,23 @@ def can_user_drag_task(task, user):
     return can_change_task_status(task=task, user=user)
 
 
+
+
+@register.simple_tag(takes_context=True)
+def can_user_drag_task_cached(context, task):
+    # This cache is tied to one render request, never used for write permissions.
+    request = context.get("request")
+    if request is None or not getattr(request.user, "is_authenticated", False):
+        return False
+    if task.is_archived or task.project.is_archived:
+        return False
+    cache = getattr(request, "_ttm_drag_memberships", None)
+    if cache is None:
+        cache = request._ttm_drag_memberships = {}
+    workspace_id = task.project.workspace_id
+    key = (request.user.id, workspace_id)
+    if key not in cache:
+        cache[key] = get_workspace_membership(workspace=task.project.workspace, user=request.user)
+    return can_change_task_status_for_membership(
+        task=task, user=request.user, membership=cache[key]
+    )

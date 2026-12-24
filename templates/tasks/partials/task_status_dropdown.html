@@ -1,4 +1,5 @@
-<div class="d-inline-flex align-items-center" id="task-status-{{ task.id }}">
+{% with status_context=status_context|default:"detail" %}
+<div class="d-inline-flex align-items-center" id="task-status-{{ status_context }}-{{ task.id }}">
     {% if not task.is_archived and not task.project.is_archived %}
         {% if can_change_status or is_workspace_admin or task.assignee_id == request.user.id %}
             <div class="dropdown">
@@ -15,17 +16,17 @@
                         To Do
                     {% endif %}
                 </button>
-                <span id="task-status-spinner-{{ task.id }}" class="spinner-border spinner-border-sm htmx-indicator ms-1" role="status" aria-hidden="true"></span>
+                <span id="task-status-spinner-{{ status_context }}-{{ task.id }}" class="spinner-border spinner-border-sm htmx-indicator ms-1" role="status" aria-hidden="true"></span>
                 <ul class="dropdown-menu shadow-sm">
                     <li><h6 class="dropdown-header">Change Status</h6></li>
                     <li>
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'todo' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "todo"}'
-                                hx-target="#task-status-{{ task.id }}"
+                                hx-vals='{"status": "todo", "status_context": "{{ status_context }}"}'
+                                hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
-                                hx-indicator="#task-status-spinner-{{ task.id }}"
+                                hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"
                                 hx-disabled-elt="this">
                             <span>To Do</span>
                             {% if task.status == "todo" %}&#10003;{% endif %}
@@ -35,10 +36,10 @@
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'in_progress' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "in_progress"}'
-                                hx-target="#task-status-{{ task.id }}"
+                                hx-vals='{"status": "in_progress", "status_context": "{{ status_context }}"}'
+                                hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
-                                hx-indicator="#task-status-spinner-{{ task.id }}"
+                                hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"
                                 hx-disabled-elt="this">
                             <span>In Progress</span>
                             {% if task.status == "in_progress" %}&#10003;{% endif %}
@@ -48,10 +49,10 @@
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'done' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "done"}'
-                                hx-target="#task-status-{{ task.id }}"
+                                hx-vals='{"status": "done", "status_context": "{{ status_context }}"}'
+                                hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
-                                hx-indicator="#task-status-spinner-{{ task.id }}"
+                                hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"
                                 hx-disabled-elt="this">
                             <span>Done</span>
                             {% if task.status == "done" %}&#10003;{% endif %}
@@ -81,3 +82,4 @@
         {% endif %}
     {% endif %}
 </div>
+{% endwith %}

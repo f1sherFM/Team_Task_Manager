@@ -123,7 +123,7 @@ The repository includes a [`.coderabbit.yaml`](.coderabbit.yaml) configuration t
 - Enforcing domain separation: state changes in `services.py` with `transaction.atomic()`, read queries in `selectors.py`
 - Ensuring `core.permissions` handles domain access boundaries (User -> Membership -> Workspace -> Project -> Task)
 - Keeping serializers and views thin
-- Ignoring migrations, static assets, and generated files
+- Reviewing migrations and first-party static code; ignoring bundled vendor assets and generated files
 
 You can run local reviews with the CodeRabbit CLI or Antigravity's CodeRabbit subagent (`code-reviewer`):
 

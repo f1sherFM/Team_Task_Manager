@@ -51,6 +51,30 @@ def get_project_task_candidates(*, project: Project) -> QuerySet[User]:
     )
 
 
+def get_user_task_tags(user) -> QuerySet[TaskTag]:
+    return (
+        TaskTag.objects.filter(workspace__memberships__user=user)
+        .select_related("workspace")
+        .order_by("name", "id")
+    )
+
+
+def get_user_checklist_items(user) -> QuerySet[TaskChecklistItem]:
+    return (
+        TaskChecklistItem.objects.filter(task__project__workspace__memberships__user=user)
+        .select_related("task", "task__project__workspace")
+        .order_by("position", "id")
+    )
+
+
+def get_user_task_candidates(user) -> QuerySet[User]:
+    return (
+        User.objects.filter(workspace_memberships__workspace__memberships__user=user)
+        .order_by("username", "id")
+        .distinct()
+    )
+
+
 def get_workspace_tags(*, workspace: Workspace) -> QuerySet[TaskTag]:
     return (
         TaskTag.objects.filter(workspace=workspace)

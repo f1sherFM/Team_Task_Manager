@@ -1,9 +1,28 @@
 from django import forms
 from django.contrib import admin, messages
 from django.core.exceptions import ValidationError
+from django.db import router, transaction
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 
 from core.exceptions import DomainError
+from core.permissions import can_view_tags, can_view_task
+from projects.models import Project
+from projects.selectors import get_user_projects
+from tasks.admin_services import (
+    bulk_delete_checklist_items,
+    bulk_delete_task_tags,
+    bulk_delete_tasks,
+)
 from tasks.models import Task, TaskChecklistItem, TaskTag
+from tasks.selectors import (
+    get_project_task_candidates,
+    get_user_checklist_items,
+    get_user_task_candidates,
+    get_user_task_tags,
+    get_user_tasks,
+    get_workspace_tags,
+)
 from tasks.services import (
     UNSET,
     add_checklist_item,
@@ -19,6 +38,63 @@ from tasks.services import (
     update_task,
     update_task_tag,
 )
+from workspaces.selectors import get_user_workspaces
+
+
+class DomainSafeAdmin(admin.ModelAdmin):
+    """Let Django's transaction roll back before displaying domain errors."""
+
+    def get_form(self, request, obj=None, change=False, **kwargs):
+        form = super().get_form(request, obj, change=change, **kwargs)
+        error = getattr(request, "_ttm_admin_domain_error", None)
+        if error is None:
+            return form
+
+        class DomainFailureForm(form):
+            def clean(self):
+                cleaned_data = super().clean()
+                self.add_error(None, error)
+                return cleaned_data
+
+        return DomainFailureForm
+
+    def changeform_view(self, request, object_id=None, form_url="", extra_context=None):
+        try:
+            # Django itself wraps POST change forms (including inlines) in atomic().
+            return super().changeform_view(request, object_id, form_url, extra_context)
+        except DomainError as exc:
+            # The entire write has rolled back. Rebind the submitted form with a
+            # non-field error so the user can correct it without losing their input.
+            request._ttm_admin_domain_error = str(exc)
+            try:
+                return super().changeform_view(request, object_id, form_url, extra_context)
+            finally:
+                del request._ttm_admin_domain_error
+
+    def _changelist_redirect(self, request):
+        return HttpResponseRedirect(
+            reverse(
+                f"admin:{self.opts.app_label}_{self.opts.model_name}_changelist",
+                current_app=self.admin_site.name,
+            )
+        )
+
+    def delete_view(self, request, object_id, extra_context=None):
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except DomainError as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)
+            return self._changelist_redirect(request)
+
+    def response_action(self, request, queryset):
+        try:
+            # Django's built-in delete_selected writes its admin log before
+            # invoking the atomic domain batch service. Roll those entries back too.
+            with transaction.atomic(using=router.db_for_write(self.model)):
+                return super().response_action(request, queryset)
+        except DomainError as exc:
+            self.message_user(request, str(exc), level=messages.ERROR)
+            return HttpResponseRedirect(request.get_full_path())
 
 
 class TaskAdminForm(forms.ModelForm):
@@ -31,6 +107,9 @@ class TaskAdminForm(forms.ModelForm):
         project = cleaned_data.get("project") or (
             self.instance.project if self.instance.pk else None
         )
+        if self.instance.pk and project and project.id != self.instance.project_id:
+            self.add_error("project", "Moving a task to a different project is not allowed.")
+
         tags = cleaned_data.get("tags")
         if project and tags:
             workspace = project.workspace
@@ -58,7 +137,7 @@ class TaskChecklistItemInline(admin.TabularInline):
 
 
 @admin.register(Task)
-class TaskAdmin(admin.ModelAdmin):
+class TaskAdmin(DomainSafeAdmin):
     form = TaskAdminForm
     list_display = (
         "title",
@@ -69,7 +148,9 @@ class TaskAdmin(admin.ModelAdmin):
         "due_date",
         "is_archived",
     )
-    list_filter = ("status", "priority", "is_archived", "project")
+    list_filter = (
+        "status", "priority", "is_archived", ("project", admin.RelatedOnlyFieldListFilter)
+    )
     search_fields = ("title", "slug", "project__name", "created_by__username")
     filter_horizontal = ("tags",)
     readonly_fields = ("slug", "is_archived", "created_by")
@@ -79,7 +160,7 @@ class TaskAdmin(admin.ModelAdmin):
     @admin.action(description="Archive selected tasks")
     def archive_selected_tasks(self, request, queryset):
         success_count = 0
-        for task in queryset:
+        for task in sorted(queryset, key=lambda task: (task.project_id, task.pk)):
             try:
                 archive_task(task=task, actor=request.user)
                 success_count += 1
@@ -99,7 +180,7 @@ class TaskAdmin(admin.ModelAdmin):
     @admin.action(description="Restore selected tasks")
     def restore_selected_tasks(self, request, queryset):
         success_count = 0
-        for task in queryset:
+        for task in sorted(queryset, key=lambda task: (task.project_id, task.pk)):
             try:
                 restore_task(task=task, actor=request.user)
                 success_count += 1
@@ -116,19 +197,64 @@ class TaskAdmin(admin.ModelAdmin):
                 level=messages.SUCCESS,
             )
 
+    def get_queryset(self, request):
+        return get_user_tasks(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj) and (
+            obj is None or can_view_task(task=obj, user=request.user)
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None or can_view_task(task=obj, user=request.user)
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (
+            obj is None or can_view_task(task=obj, user=request.user)
+        )
+
+    def get_readonly_fields(self, request, obj=None):
+        if obj is not None:
+            return (*self.readonly_fields, "project")
+        return self.readonly_fields
+
+    def _form_project(self, request):
+        # Only trust IDs selected from the current user's scope; use the actual
+        # stored project for an existing task rather than a crafted POST value.
+        object_id = (
+            request.resolver_match.kwargs.get("object_id")
+            if request.resolver_match
+            else None
+        )
+        try:
+            if object_id:
+                return get_user_tasks(request.user).get(pk=object_id).project
+            if request.POST.get("project"):
+                return get_user_projects(request.user).get(pk=request.POST["project"])
+        except (Task.DoesNotExist, Project.DoesNotExist, ValueError, ValidationError):
+            return None
+        return None
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "project":
+            kwargs["queryset"] = get_user_projects(request.user)
+        elif db_field.name == "assignee":
+            project = self._form_project(request)
+            kwargs["queryset"] = (
+                get_project_task_candidates(project=project)
+                if project else get_user_task_candidates(request.user)
+            )
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
+
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if db_field.name == "tags":
-            object_id = (
-                request.resolver_match.kwargs.get("object_id")
-                if request.resolver_match
-                else None
+            project = self._form_project(request)
+            kwargs["queryset"] = (
+                get_workspace_tags(workspace=project.workspace)
+                if project else get_user_task_tags(request.user)
             )
-            if object_id:
-                try:
-                    task = Task.objects.select_related("project__workspace").get(pk=object_id)
-                    kwargs["queryset"] = TaskTag.objects.filter(workspace=task.project.workspace)
-                except (Task.DoesNotExist, ValueError):
-                    kwargs["queryset"] = TaskTag.objects.none()
         return super().formfield_for_manytomany(db_field, request, **kwargs)
 
     def save_model(self, request, obj, form, change):
@@ -141,13 +267,15 @@ class TaskAdmin(admin.ModelAdmin):
                 priority=obj.priority,
                 due_date=obj.due_date,
                 assignee=obj.assignee,
+                status=obj.status,
             )
-            obj.id = task.id
-            obj.slug = task.slug
+            obj.pk = task.pk
+            obj._state.adding = False
+            obj.refresh_from_db()
         else:
-            db_task = Task.objects.select_related("project__workspace").get(pk=obj.pk)
+            db_task = get_user_tasks(request.user).get(pk=obj.pk)
             if db_task.is_archived:
-                raise ValidationError("Archived tasks cannot be edited. Restore the task first.")
+                raise DomainError("Archived tasks cannot be edited. Restore the task first.")
             update_task(
                 task=db_task,
                 actor=request.user,
@@ -158,6 +286,7 @@ class TaskAdmin(admin.ModelAdmin):
                 assignee=form.cleaned_data.get("assignee", UNSET),
                 status=form.cleaned_data.get("status", UNSET),
             )
+            obj.refresh_from_db()
 
     def save_related(self, request, form, formsets, change):
         # Save inlines first without triggering form.save_m2m()
@@ -168,12 +297,6 @@ class TaskAdmin(admin.ModelAdmin):
         if not change or "tags" in form.changed_data:
             tags = form.cleaned_data.get("tags")
             if tags is not None:
-                workspace = form.instance.project.workspace
-                for tag in tags:
-                    if tag.workspace_id != workspace.id:
-                        raise ValidationError(
-                            f"Tag '{tag.name}' does not belong to workspace '{workspace.name}'."
-                        )
                 set_task_tags(task=form.instance, tags=list(tags), actor=request.user)
 
     def save_formset(self, request, form, formset, change):
@@ -195,7 +318,9 @@ class TaskAdmin(admin.ModelAdmin):
                                 is_completed=inline_form.cleaned_data.get("is_completed", False),
                             )
                     else:
-                        db_item = TaskChecklistItem.objects.get(pk=instance.pk)
+                        db_item = get_user_checklist_items(request.user).get(
+                            pk=instance.pk, task=form.instance
+                        )
                         update_checklist_item(
                             item=db_item,
                             actor=request.user,
@@ -209,8 +334,7 @@ class TaskAdmin(admin.ModelAdmin):
         delete_task(task=obj, actor=request.user)
 
     def delete_queryset(self, request, queryset):
-        for task in queryset:
-            delete_task(task=task, actor=request.user)
+        bulk_delete_tasks(tasks=queryset, actor=request.user)
 
 
 class TaskTagAdminForm(forms.ModelForm):
@@ -226,11 +350,34 @@ class TaskTagAdminForm(forms.ModelForm):
 
 
 @admin.register(TaskTag)
-class TaskTagAdmin(admin.ModelAdmin):
+class TaskTagAdmin(DomainSafeAdmin):
     form = TaskTagAdminForm
     list_display = ("name", "slug", "workspace", "color", "created_at")
-    list_filter = ("workspace",)
+    list_filter = (("workspace", admin.RelatedOnlyFieldListFilter),)
     search_fields = ("name", "slug", "workspace__name")
+
+    def get_queryset(self, request):
+        return get_user_task_tags(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj) and (
+            obj is None or can_view_tags(workspace=obj.workspace, user=request.user)
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None or can_view_tags(workspace=obj.workspace, user=request.user)
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (
+            obj is None or can_view_tags(workspace=obj.workspace, user=request.user)
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "workspace":
+            kwargs["queryset"] = get_user_workspaces(request.user)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_readonly_fields(self, request, obj=None):
         if obj:
@@ -245,10 +392,11 @@ class TaskTagAdmin(admin.ModelAdmin):
                 color=obj.color,
                 actor=request.user,
             )
-            obj.id = tag.id
-            obj.slug = tag.slug
+            obj.pk = tag.pk
+            obj._state.adding = False
+            obj.refresh_from_db()
         else:
-            db_tag = TaskTag.objects.get(pk=obj.pk)
+            db_tag = get_user_task_tags(request.user).get(pk=obj.pk)
             update_task_tag(
                 tag=db_tag,
                 actor=request.user,
@@ -260,8 +408,7 @@ class TaskTagAdmin(admin.ModelAdmin):
         delete_task_tag(tag=obj, actor=request.user)
 
     def delete_queryset(self, request, queryset):
-        for obj in queryset:
-            delete_task_tag(tag=obj, actor=request.user)
+        bulk_delete_task_tags(tags=queryset, actor=request.user)
 
 
 class TaskChecklistItemAdminForm(forms.ModelForm):
@@ -277,11 +424,34 @@ class TaskChecklistItemAdminForm(forms.ModelForm):
 
 
 @admin.register(TaskChecklistItem)
-class TaskChecklistItemAdmin(admin.ModelAdmin):
+class TaskChecklistItemAdmin(DomainSafeAdmin):
     form = TaskChecklistItemAdminForm
     list_display = ("text", "task", "position", "is_completed", "created_at")
     list_filter = ("is_completed",)
     search_fields = ("text", "task__title")
+
+    def get_queryset(self, request):
+        return get_user_checklist_items(request.user)
+
+    def has_view_permission(self, request, obj=None):
+        return super().has_view_permission(request, obj) and (
+            obj is None or can_view_task(task=obj.task, user=request.user)
+        )
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (
+            obj is None or can_view_task(task=obj.task, user=request.user)
+        )
+
+    def has_delete_permission(self, request, obj=None):
+        return super().has_delete_permission(request, obj) and (
+            obj is None or can_view_task(task=obj.task, user=request.user)
+        )
+
+    def formfield_for_foreignkey(self, db_field, request, **kwargs):
+        if db_field.name == "task":
+            kwargs["queryset"] = get_user_tasks(request.user)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def get_readonly_fields(self, request, obj=None):
         if obj:
@@ -296,10 +466,11 @@ class TaskChecklistItemAdmin(admin.ModelAdmin):
                 actor=request.user,
                 is_completed=obj.is_completed,
             )
-            obj.id = item.id
-            obj.position = item.position
+            obj.pk = item.pk
+            obj._state.adding = False
+            obj.refresh_from_db()
         else:
-            db_item = TaskChecklistItem.objects.get(pk=obj.pk)
+            db_item = get_user_checklist_items(request.user).get(pk=obj.pk)
             update_checklist_item(
                 item=db_item,
                 actor=request.user,
@@ -311,5 +482,4 @@ class TaskChecklistItemAdmin(admin.ModelAdmin):
         delete_checklist_item(item=obj, actor=request.user)
 
     def delete_queryset(self, request, queryset):
-        for obj in queryset:
-            delete_checklist_item(item=obj, actor=request.user)
+        bulk_delete_checklist_items(items=queryset, actor=request.user)

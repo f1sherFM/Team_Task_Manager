@@ -101,18 +101,29 @@ def can_assign_task(*, task, user) -> bool:
 
 
 def can_change_task_status(*, task, user) -> bool:
-    if not is_task_writable(task) or not can_view_task(task=task, user=user):
+    if not is_task_writable(task):
+        return False
+    membership = get_workspace_membership(workspace=task.project.workspace, user=user)
+    return can_change_task_status_for_membership(task=task, user=user, membership=membership)
+
+
+def can_change_task_status_for_membership(*, task, user, membership) -> bool:
+    """Use a membership already fetched for this user and workspace (read paths only)."""
+    from workspaces.models import MembershipRole
+
+    if (
+        not is_task_writable(task)
+        or not is_authenticated(user)
+        or membership is None
+        or membership.workspace_id != task.project.workspace_id
+        or membership.user_id != user.id
+    ):
         return False
 
-    if can_manage_workspace(workspace=task.project.workspace, user=user):
+    if has_membership_role(membership, MembershipRole.OWNER, MembershipRole.ADMIN):
         return True
 
-    user_id = getattr(user, "id", None)
-    if user_id is None:
-        return False
-
-    assignee_id = getattr(task, "assignee_id", None)
-    return assignee_id is not None and assignee_id == user_id
+    return getattr(task, "assignee_id", None) == user.id
 
 
 def can_delete_task(*, task, user) -> bool:
