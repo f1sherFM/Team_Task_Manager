@@ -40,7 +40,7 @@
                     <div class="card border-0 shadow-sm">
                         <div class="card-body p-4">
                             <h2 class="h4 mb-3">Create task</h2>
-                            <form method="post" class="ttm-form">
+                            <form method="post" id="task-create-form" class="ttm-form">
                                 {% csrf_token %}
                                 {{ form.as_p }}
                                 <button type="submit" class="btn btn-primary w-100">Create task</button>

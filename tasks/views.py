@@ -14,6 +14,7 @@ from core.exceptions import DomainError
 from core.permissions import (
     can_assign_task,
     can_change_task_status,
+    can_change_task_status_for_membership,
     can_create_task,
     get_workspace_membership,
     has_membership_role,
@@ -412,22 +413,6 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 )
             raise PermissionDenied("Task creation requires workspace membership.")
 
-        membership = get_workspace_membership(
-            workspace=self.project.workspace,
-            user=request.user,
-        )
-        is_workspace_admin = has_membership_role(membership, "owner", "admin")
-
-        if status != TaskStatus.TODO and not is_workspace_admin:
-            if is_htmx:
-                return HttpResponse(
-                    "Permission denied. Status change requires admin access or assignee role.",
-                    status=403,
-                )
-            raise PermissionDenied(
-                "Status change requires admin access or assignee role."
-            )
-
         try:
             task = create_task(
                 project=self.project,
@@ -440,9 +425,16 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 created_by=request.user,
             )
         except DomainError as exc:
+            # The service is authoritative for the initial status permission.
+            forbidden = (
+                "Status change requires" in str(exc)
+                or "requires workspace membership" in str(exc)
+                or "archived projects" in str(exc)
+            )
             if is_htmx:
-                status_code = 403 if "Status change requires" in str(exc) else 400
-                return HttpResponse(str(exc), status=status_code)
+                return HttpResponse(str(exc), status=403 if forbidden else 400)
+            if forbidden:
+                raise PermissionDenied(str(exc)) from exc
             messages.error(request, str(exc))
             return redirect(
                 "project-task-list",
@@ -494,14 +486,18 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 return response
 
             column_count = filtered_qs.filter(status=status).count()
+            membership = get_workspace_membership(
+                workspace=self.project.workspace, user=request.user
+            )
+            is_workspace_admin = has_membership_role(membership, "owner", "admin")
             response = render(
                 request,
                 "tasks/partials/kanban_card.html",
                 {
                     "task": task,
                     "project": self.project,
-                    "can_change_task_status": (
-                        is_workspace_admin or task.assignee_id == request.user.id
+                    "can_change_task_status": can_change_task_status_for_membership(
+                        task=task, user=request.user, membership=membership
                     ),
                     "is_workspace_admin": is_workspace_admin,
                     "new_column_count": column_count,

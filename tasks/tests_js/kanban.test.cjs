@@ -17,10 +17,11 @@ function classes(...initial) {
     const set = new Set(initial);
     return {add: value => set.add(value), remove: value => set.delete(value), contains: value => set.has(value)};
 }
-function fixture({view = 'list', userId = '7', savedSession = storage()} = {}) {
+function fixture({view = 'list', userId = '7', savedSession = storage(), multiple = false} = {}) {
     const events = {};
     const requests = [];
     const toasts = [];
+    const refreshes = [];
     const ids = {};
     const bare = (id, ...classNames) => ({id, classList: classes(...classNames), closest: () => null});
     ids['tasks-view-container'] = {...bare('tasks-view-container'), getAttribute: () => userId};
@@ -33,13 +34,14 @@ function fixture({view = 'list', userId = '7', savedSession = storage()} = {}) {
         ...bare('task-filter-form'),
         getAttribute: () => '/workspace/project/tasks/',
     };
-    function makeQuickForm(initialTitle = 'Draft task', initialPriority = 'high', hidden = false) {
+    function makeQuickForm(initialTitle = 'Draft task', initialPriority = 'high', hidden = false, statusValue = 'todo') {
         const bowl = bare('quick-add-form-todo', ...(hidden ? ['d-none'] : []));
         const toggle = bare('toggle-todo', ...(hidden ? [] : ['d-none']));
         const title = {value: initialTitle};
         const priority = {value: initialPriority};
-        const status = {value: 'todo'};
+        const status = {value: statusValue};
         const form = {
+            isConnected: true,
             closest: selector => selector === 'form' ? form : (selector === '.kanban-quick-add-form' ? bowl : null),
             querySelector: selector => ({'.quick-add-title-input': title, 'select[name="priority"]': priority, 'input[name="status"]': status}[selector]),
         };
@@ -47,17 +49,26 @@ function fixture({view = 'list', userId = '7', savedSession = storage()} = {}) {
     }
     let active = makeQuickForm();
     const initial = active;
+    const done = multiple ? makeQuickForm('Done draft', 'low', false, 'done') : null;
+    function makeListForm() {
+        const fields = Object.fromEntries(['title', 'description', 'priority', 'due_date', 'assignee'].map(
+            name => [name, {value: '', defaultValue: ''}]));
+        const form = {querySelector: selector => fields[selector.slice(7, -2)]};
+        return {form, fields};
+    }
+    let list = makeListForm();
+    ids['task-create-form'] = list.form;
     const document = {
         getElementById: id => ids[id] || null,
-        querySelector: selector => selector.startsWith('.btn-toggle-quick-add') ? active.toggle : null,
-        querySelectorAll: selector => selector === '.kanban-quick-add-form form' ? [active.form] : [],
+        querySelector: selector => selector.includes('done') && done ? done.toggle : selector.startsWith('.btn-toggle-quick-add') ? active.toggle : null,
+        querySelectorAll: selector => selector === '.kanban-quick-add-form form' ? [active.form, ...(done ? [done.form] : [])] : [],
         addEventListener: (name, fn) => (events[name] ||= []).push(fn),
     };
     const localStorage = storage({['ttm_task_view_' + userId]: view});
     vm.runInNewContext(source, {
         document, localStorage, sessionStorage: savedSession,
         window: {location: {pathname: '/workspace/project/tasks/'},
-            htmx: {ajax: (...args) => {requests.push(args);}},
+            htmx: {ajax: (...args) => {requests.push(args);}, trigger: (...args) => refreshes.push(args)},
             ttm: {showToast: (...args) => toasts.push(args)}},
         URLSearchParams, FormData: class {entries() {return []; } [Symbol.iterator]() {return this.entries()[Symbol.iterator]();}},
     });
@@ -84,15 +95,18 @@ function fixture({view = 'list', userId = '7', savedSession = storage()} = {}) {
         return finish;
     }
     function response(headers, statusCode = 200) {beginResponse(headers, statusCode)();}
-    function replaceQuickForm() {
+    function replaceQuickForm({settle = true} = {}) {
         const detail = {target: ids['tasks-view-container'], shouldSwap: true};
         emit('htmx:beforeSwap', {detail});
+        active.form.isConnected = false;
         active = makeQuickForm('', 'medium', true);
+        list = makeListForm();
+        ids['task-create-form'] = list.form;
         emit('htmx:afterSwap', {detail});
-        emit('htmx:afterSettle', {detail});
+        if (settle) emit('htmx:afterSettle', {detail});
         return active;
     }
-    return {emit, clickView, response, beginResponse, replaceQuickForm, ids, requests, ...initial, savedSession, toasts};
+    return {emit, clickView, response, beginResponse, replaceQuickForm, ids, requests, ...initial, savedSession, toasts, refreshes, done, get listFields() {return list.fields;}};
 }
 
 test('initial List view and HTMX swaps never trigger another List GET', () => {
@@ -190,15 +204,94 @@ test('outer board replacement clears only the exact acknowledged snapshot', () =
             replacement.priority.value = 'low';
         }
         finish({nativeOnly: true});
+        assert.equal(f.refreshes.length, 1);
         assert.equal(replacement.title.value, editAfterSwap ? 'New draft' : '');
         assert.equal(replacement.bowl.classList.contains('d-none'), !editAfterSwap);
         if (editAfterSwap) assert.equal(replacement.priority.value, 'low');
     }
 });
 
+
+test('all drafts and List fields survive outer swaps and expired-session redirect', () => {
+    const f = fixture({view: 'board', multiple: true});
+    f.emit('DOMContentLoaded');
+    const values = {title: 'A new task', description: 'Detailed draft', priority: 'high',
+        due_date: '2027-01-15', assignee: '12'};
+    Object.entries(values).forEach(([name, value]) => {f.listFields[name].value = value;});
+    f.replaceQuickForm();
+    for (const [name, value] of Object.entries(values)) assert.equal(f.listFields[name].value, value);
+    f.response({'HX-Redirect': '/accounts/login/'});
+    const recovered = fixture({view: 'board', multiple: true, savedSession: f.savedSession});
+    recovered.title.value = '';
+    recovered.done.title.value = '';
+    recovered.emit('DOMContentLoaded');
+    assert.equal(recovered.title.value, 'Draft task');
+    assert.equal(recovered.done.title.value, 'Done draft');
+    assert.equal(recovered.done.priority.value, 'low');
+    for (const [name, value] of Object.entries(values)) assert.equal(recovered.listFields[name].value, value);
+    const unrelated = fixture({view: 'board', userId: '8', savedSession: f.savedSession});
+    unrelated.emit('DOMContentLoaded');
+    assert.equal(unrelated.listFields.title.value, '');
+});
+
+
+test('two swaps before the first settles preserve draft values and reopen the live form', () => {
+    const f = fixture({view: 'board'});
+    f.emit('DOMContentLoaded');
+    f.listFields.description.value = 'Description not yet submitted';
+    const first = f.replaceQuickForm({settle: false});
+    assert.equal(first.title.value, 'Draft task');
+    assert.equal(f.listFields.description.value, 'Description not yet submitted');
+    // Simulate HTMX id-matched attributes hiding the first new form during settle.
+    first.bowl.classList.add('d-none');
+    first.title.value = 'Edited between swaps';
+    const second = f.replaceQuickForm();
+    assert.equal(second.title.value, 'Edited between swaps');
+    assert.equal(second.bowl.classList.contains('d-none'), false);
+    assert.equal(f.listFields.description.value, 'Description not yet submitted');
+});
+
+
+test('same task status writes are serialized across detached List and Board controls', () => {
+    const f = fixture();
+    function control() {
+        const buttons = [{disabled:false},{disabled:false},{disabled:true}];
+        const dropdown = {querySelectorAll: selector => selector === 'button' ? buttons : []};
+        const events = {};
+        const source = {
+            isConnected:true,
+            getAttribute:name=>name==='data-ttm-status-task'?'27':null,
+            closest:selector=>selector==='.dropdown'?dropdown:null,
+            addEventListener:(name,fn)=>{events[name]=fn;},
+            removeEventListener:name=>{delete events[name];},
+        };
+        return {source,events,buttons};
+    }
+    function send(c) {
+        const events = {};
+        const xhr = {status:200,getResponseHeader:()=>null,addEventListener:(name,fn)=>{events[name]=fn;}};
+        let blocked=false;
+        f.emit('htmx:beforeRequest',{detail:{elt:c.source,xhr},preventDefault:()=>{blocked=true;}});
+        return {xhr,events,blocked};
+    }
+    const list=control(), board=control();
+    const first=send(list);
+    assert.equal(first.blocked,false);
+    assert.deepEqual(list.buttons.map(b=>b.disabled),[true,true,true]);
+    list.source.isConnected=false;
+    assert.equal(send(board).blocked,true);
+    list.events['htmx:beforeOnLoad']({detail:{xhr:first.xhr}});
+    first.events.loadend();
+    assert.deepEqual(list.buttons.map(b=>b.disabled),[false,false,true]);
+    assert.equal(f.refreshes.length,1);
+    const second=send(board);
+    assert.equal(second.blocked,false);
+    second.events.loadend();
+});
+
 // Exercise the real Sortable callback and fetch promise with a small DOM model,
 // including the persistent placeholder and separate counts in all columns.
-function dragFixture({statusCode = 200, returnedId = 2, filters = {}} = {}) {
+function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag = false} = {}) {
     const ids = {};
     const events = {};
     const requests = [];
@@ -248,11 +341,22 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}} = {}) {
     const from = ids['kanban-cards-todo'];
     const to = ids['kanban-cards-done'];
     [a,b,c].forEach(el => from.appendChild(el));
+    const title = {value: 'Overlap quick add'};
+    const priority = {value: 'medium'};
+    const status = {value: 'done'};
+    const quickBox = make('quick-add-form-done',{},'kanban-quick-add-form');
+    const quickForm = {
+        closest: selector => selector === 'form' ? quickForm : selector === '.kanban-quick-add-form' ? quickBox : null,
+        querySelector: selector => ({'.quick-add-title-input': title,'select[name="priority"]':priority,'input[name="status"]':status}[selector]),
+        isConnected:true,
+    };
+    let resolveDrag;
+    const dragGate = new Promise(resolve => resolveDrag = resolve);
     const document = {
         body: make('body'), cookie: '',
         getElementById: id => ids[id] || null,
         querySelector: () => null,
-        querySelectorAll: selector => selector === '.kanban-cards-list' ? statuses.map(st=>ids['kanban-cards-'+st]) : [],
+        querySelectorAll: selector => selector === '.kanban-cards-list' ? statuses.map(st=>ids['kanban-cards-'+st]) : selector === '.kanban-quick-add-form form' ? [quickForm] : [],
         addEventListener: (name, fn) => (events[name] ||= []).push(fn),
     };
     vm.runInNewContext(source, {
@@ -264,10 +368,10 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}} = {}) {
         Sortable:{create: (el,opts) => {callbacks[el.id]=opts; return {destroy(){}};}},
         fetch: (url, opts) => {
             requests.push({url,opts});
-            return Promise.resolve({status:statusCode, ok:statusCode>=200 && statusCode<300,
+            return (deferDrag ? dragGate : Promise.resolve()).then(() => ({status:statusCode, ok:statusCode>=200 && statusCode<300,
                 headers:{get:()=> 'application/json'},
                 json:()=>Promise.resolve({success:true,task_id:returnedId,status:'done'}),
-                text:()=>Promise.resolve('Rejected')});
+                text:()=>Promise.resolve('Rejected')}));
         },
     });
     for (const fn of events.DOMContentLoaded || []) fn();
@@ -278,7 +382,15 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}} = {}) {
     }
     const cardIds = list => list.children.map(el=>el.id);
     const count = status => Number(ids['column-count-'+status].textContent);
-    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids};
+    function quickAddDuringMove() {
+        const xhr = {status:200,getResponseHeader:name=>name==='X-TTM-Task-Created'?'true':null};
+        const detail={elt:quickForm,xhr};
+        for (const fn of events['htmx:beforeRequest'] || []) fn({detail,preventDefault(){}});
+        // OOB absolute count predates held drag's commit.
+        ids['column-count-done'].textContent='1';
+        for (const fn of events['htmx:afterRequest'] || []) fn({detail});
+    }
+    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids,quickAddDuringMove,resolveDrag};
 }
 
 test('wrong response ID and stale HTTP response both roll back exact original order', async () => {
@@ -312,4 +424,14 @@ test('confirmed status and overdue filters remove newly hidden card and reconcil
     assert.equal(f.count('todo'),2);
     assert.equal(f.count('done'),1);
     assert.equal(f.refreshes.length,0);
+});
+
+test('overlapping quick-add absolute count waits for last drag before reconciling', async () => {
+    const f=dragFixture({deferDrag:true});
+    await f.move();
+    f.quickAddDuringMove();
+    assert.equal(f.refreshes.length,0);
+    f.resolveDrag();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(f.refreshes.length,1);
 });

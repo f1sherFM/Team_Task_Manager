@@ -1,3 +1,5 @@
+from itertools import groupby
+
 from django.db import IntegrityError, transaction
 
 from activity.services import log_activity
@@ -15,7 +17,7 @@ from core.permissions import (
 from core.slugs import create_with_unique_slug
 from projects.models import Project
 from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag, TaskUrlReservation
-from tasks.url_identity import is_task_url_reserved, task_url_digest
+from tasks.url_identity import get_reserved_task_slugs, task_url_digest
 from tasks.validators import validate_hex_color
 from workspaces.models import Workspace
 
@@ -112,7 +114,7 @@ def create_task(
         model=Task,
         value=title,
         scope={"project": project},
-        is_reserved=lambda slug: is_task_url_reserved(project=project, slug=slug),
+        get_reserved_slugs=lambda slugs: get_reserved_task_slugs(project=project, slugs=slugs),
         reserve_slug=reserve_slug,
         create_kwargs={
             "project": project,
@@ -472,6 +474,16 @@ def update_task_tag(
     name: str = UNSET,
     color: str = UNSET,
 ) -> TaskTag:
+    # The serializer may have read this instance before another writer committed.
+    # Compare and audit the current row, not the caller's stale field values.
+    try:
+        tag = (
+            TaskTag.objects.select_for_update(of=("self",))
+            .select_related("workspace")
+            .get(pk=tag.pk)
+        )
+    except TaskTag.DoesNotExist as exc:
+        raise DomainError("Tag no longer exists.") from exc
     if not can_manage_tags(workspace=tag.workspace, user=actor):
         raise DomainError("Only workspace admins can manage tags.")
 
@@ -707,30 +719,46 @@ def toggle_checklist_item(*, item: TaskChecklistItem, actor) -> TaskChecklistIte
     return locked_item
 
 
-@transaction.atomic
 def delete_checklist_item(*, item: TaskChecklistItem, actor) -> None:
-    locked_item = _lock_checklist_item_for_write(item)
-    locked_task = locked_item.task
-    if not can_update_task(task=locked_task, user=actor):
-        raise DomainError("Permission denied to update task checklist.")
+    delete_checklist_items(items=[item], actor=actor)
 
-    item_id = locked_item.id
-    locked_item.delete()
 
-    # Re-normalize positions so there are no gaps
-    for pos, it in enumerate(locked_task.checklist_items.order_by("position", "id")):
-        if it.position != pos:
-            it.position = pos
-            it.save(update_fields=["position", "updated_at"])
+@transaction.atomic
+def delete_checklist_items(*, items, actor) -> None:
+    """Delete selected items atomically and normalize each affected task once."""
+    # Preserve the global project -> task -> checklist-row lock order.
+    ordered = sorted(items, key=lambda item: (item.task.project_id, item.task_id, item.pk))
+    for _, group in groupby(ordered, key=lambda item: (item.task.project_id, item.task_id)):
+        selected = list(group)
+        locked_task = lock_task_for_write(task=selected[0].task)
+        if not can_update_task(task=locked_task, user=actor):
+            raise DomainError("Permission denied to update task checklist.")
 
-    log_activity(
-        workspace=locked_task.project.workspace,
-        actor=actor,
-        action="checklist_item_deleted",
-        target_type="task",
-        target_id=str(locked_task.id),
-        metadata={"item_id": item_id},
-    )
+        expected_ids = {item.pk for item in selected}
+        locked_items = locked_task.checklist_items.filter(pk__in=expected_ids)
+        locked_ids = list(
+            locked_items.select_for_update().order_by("pk").values_list("pk", flat=True)
+        )
+        if set(locked_ids) != expected_ids:
+            raise DomainError("Checklist item no longer exists.")
+        locked_items.delete()
+
+        # All checklist writes hold the task lock. Re-normalize once rather than
+        # updating the same remaining rows repeatedly for every deleted item.
+        for pos, item in enumerate(locked_task.checklist_items.order_by("position", "id")):
+            if item.position != pos:
+                item.position = pos
+                item.save(update_fields=["position", "updated_at"])
+
+        for item_id in locked_ids:
+            log_activity(
+                workspace=locked_task.project.workspace,
+                actor=actor,
+                action="checklist_item_deleted",
+                target_type="task",
+                target_id=str(locked_task.id),
+                metadata={"item_id": item_id},
+            )
 
 
 @transaction.atomic

@@ -302,13 +302,16 @@ class TaskAdmin(DomainSafeAdmin):
     def save_formset(self, request, form, formset, change):
         if formset.model == TaskChecklistItem:
             formset.save(commit=False)
-            for obj in formset.deleted_objects:
-                delete_checklist_item(item=obj, actor=request.user)
+            if formset.deleted_objects:
+                bulk_delete_checklist_items(items=formset.deleted_objects, actor=request.user)
+            deleted_forms = set(formset.deleted_forms)
             for inline_form in formset.forms:
+                # Django includes deleted extra forms in deleted_forms but not
+                # deleted_objects: a cancelled new row must never be created.
+                if inline_form in deleted_forms:
+                    continue
                 if inline_form.is_valid() and inline_form.has_changed():
                     instance = inline_form.instance
-                    if instance in formset.deleted_objects:
-                        continue
                     if instance.pk is None:
                         if inline_form.cleaned_data.get("text"):
                             add_checklist_item(

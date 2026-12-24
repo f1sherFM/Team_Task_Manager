@@ -458,6 +458,14 @@ TTM exposes a local command-driven automation layer for Codex-style agents.
 
 These commands call Django services directly, so they reuse the same permissions, slug rules, and activity logging as the HTML and API layers.
 
+For deferred, retried or batched task updates, capture and pass the exact workspace,
+project and task slugs returned by the listing or creation operation. Task titles
+are accepted as a convenience for immediate interactive lookup, not as stable
+identifiers: titles may be duplicated, renamed or reused after deletion. A retired
+task slug is rejected and never falls back to a title lookup, so a title that
+matches a retired slug may also require the live task's exact slug. The same
+rules apply to MCP task changes.
+
 Useful commands:
 
 ```bash

@@ -1,6 +1,7 @@
 """Stable route identity for task URLs, independent of domain object lifetimes."""
 
 import hashlib
+from collections.abc import Sequence
 
 from tasks.models import TaskUrlReservation
 
@@ -16,3 +17,13 @@ def is_task_url_reserved(*, project, slug: str) -> bool:
     return TaskUrlReservation.objects.filter(
         url_digest=task_url_digest(project=project, slug=slug)
     ).exists()
+
+
+def get_reserved_task_slugs(*, project, slugs: Sequence[str]) -> set[str]:
+    digests = {task_url_digest(project=project, slug=slug): slug for slug in slugs}
+    return {
+        digests[digest]
+        for digest in TaskUrlReservation.objects.filter(url_digest__in=digests).values_list(
+            "url_digest", flat=True
+        )
+    }

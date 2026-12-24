@@ -5,7 +5,9 @@ from unittest.mock import patch
 from django.contrib.admin.models import DELETION, LogEntry
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from activity.models import ActivityLog
@@ -210,6 +212,33 @@ class TaskAdminReleaseTests(TestCase):
         self.assertEqual(form["title"].value(), "Member Status Denied")
         self.assertFalse(Task.objects.filter(title="Member Status Denied").exists())
 
+    def test_deleted_new_inline_is_not_created_and_regular_inline_is_saved(self):
+        response = self.client.post(
+            self._get_admin_change(self.task),
+            self._task_post(
+                inline_count=3,
+                **{
+                    "checklist_items-INITIAL_FORMS": "1",
+                    "checklist_items-0-id": str(self.item.pk),
+                    "checklist_items-0-task": str(self.task.pk),
+                    "checklist_items-0-text": self.item.text,
+                    "checklist_items-0-DELETE": "on",
+                    "checklist_items-1-text": "Cancelled step",
+                    "checklist_items-1-DELETE": "on",
+                    "checklist_items-2-text": "Keep step",
+                },
+            ),
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            list(self.task.checklist_items.values_list("text", flat=True)), ["Keep step"]
+        )
+        self.assertFalse(
+            ActivityLog.objects.filter(
+                action="checklist_item_added", metadata__text="Cancelled step"
+            ).exists()
+        )
+
     def test_late_inline_failure_rolls_back_task_update_and_audit(self):
         before = ActivityLog.objects.count()
         data = self._task_post(
@@ -293,6 +322,29 @@ class TaskAdminReleaseTests(TestCase):
                 action="checklist_item_deleted", target_id=str(self.task.pk)
             ).count(),
             2,
+        )
+
+    def test_batch_checklist_removal_normalizes_survivors_once(self):
+        items = [self.item] + [
+            add_checklist_item(task=self.task, text=f"Step {i}", actor=self.staff)
+            for i in range(1, 21)
+        ]
+        selected = items[:10]
+        with CaptureQueriesContext(connection) as queries:
+            bulk_delete_checklist_items(items=reversed(selected), actor=self.staff)
+        survivors = list(self.task.checklist_items.order_by("position", "id"))
+        self.assertEqual([item.pk for item in survivors], [item.pk for item in items[10:]])
+        self.assertEqual([item.position for item in survivors], list(range(11)))
+        updates = [
+            q["sql"] for q in queries.captured_queries
+            if q["sql"].startswith('UPDATE "tasks_taskchecklistitem"')
+        ]
+        self.assertEqual(len(updates), len(survivors))
+        logs = ActivityLog.objects.filter(
+            action="checklist_item_deleted", target_id=str(self.task.pk)
+        ).order_by("pk")
+        self.assertEqual(
+            [log.metadata["item_id"] for log in logs], [item.pk for item in selected]
         )
 
     def test_single_delete_domain_failure_is_not_a_server_error(self):

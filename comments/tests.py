@@ -6,7 +6,7 @@ from comments.models import Comment
 from comments.services import add_comment, soft_delete_comment
 from core.exceptions import DomainError
 from projects.services import archive_project, create_project
-from tasks.services import create_task
+from tasks.services import archive_task, create_task
 from workspaces.models import Membership, MembershipRole
 from workspaces.services import create_workspace
 
@@ -150,6 +150,18 @@ class CommentViewTests(TestCase):
         self.client.force_login(self.outsider)
         response = self.client.post(self.create_url, {"text": "Should not work."})
         self.assertEqual(response.status_code, 404)
+
+    def test_archived_task_comment_form_explains_read_only_state(self):
+        archive_task(task=self.task, actor=self.owner)
+        self.client.force_login(self.author)
+        response = self.client.get(reverse("task-detail", kwargs={
+            "workspace_slug": self.workspace.slug,
+            "project_slug": self.project.slug,
+            "task_slug": self.task.slug,
+        }))
+        self.assertContains(
+            response, "Comments are read-only while this task or its project is archived."
+        )
 
     def test_create_comment_archived_project_blocked(self):
         archive_project(project=self.project, actor=self.owner)

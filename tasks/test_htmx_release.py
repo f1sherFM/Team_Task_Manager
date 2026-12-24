@@ -113,6 +113,7 @@ class HtmxReleaseRegressionTests(TestCase):
     def test_board_and_list_status_controls_have_separate_ids(self):
         self.client.force_login(self.owner)
         response = self.client.get(self.list_url)
+        self.assertContains(response, 'id="task-create-form"', count=1)
         for status_context in ("board", "list"):
             self.assertContains(
                 response, f'id="task-status-{status_context}-{self.task.id}"', count=1
@@ -123,6 +124,10 @@ class HtmxReleaseRegressionTests(TestCase):
             self.assertContains(
                 response, f'hx-target="#task-status-{status_context}-{self.task.id}"', count=3
             )
+            self.assertContains(
+                response, f'hx-sync="#task-status-{status_context}-{self.task.id}:drop"', count=3
+            )
+        self.assertContains(response, f'data-ttm-status-task="{self.task.id}"', count=6)
         response = self.client.post(
             self.status_url,
             {"status": "done", "status_context": "board"},

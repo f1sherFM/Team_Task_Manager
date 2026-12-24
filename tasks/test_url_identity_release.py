@@ -5,6 +5,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.db import connection, connections
 from django.test import TestCase, TransactionTestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from rest_framework.test import APIClient
 
@@ -222,6 +223,28 @@ class TaskUrlIdentityReleaseTests(TestCase):
         self.assertFalse(Task.objects.filter(project=self.project, slug="try-again").exists())
         recreated = _create_task(self.project, self.owner, "Try again")
         self.assertEqual(recreated.slug, "try-again")
+
+    def test_long_reservation_history_is_queried_in_batches(self):
+        # Mix retired reservations with a live legacy row lacking a reservation.
+        # The latter must still be rejected by the slug uniqueness scan.
+        reserved = ["repeat"] + [f"repeat-{i}" for i in range(2, 102) if i != 33]
+        TaskUrlReservation.objects.bulk_create([
+            TaskUrlReservation(url_digest=task_url_digest(project=self.project, slug=slug))
+            for slug in reserved
+        ])
+        Task.objects.create(
+            project=self.project, title="Legacy", slug="repeat-33", created_by=self.owner
+        )
+        with CaptureQueriesContext(connection) as queries:
+            fresh = _create_task(self.project, self.owner, "Repeat")
+        self.assertEqual(fresh.slug, "repeat-102")
+        self.assertTrue(is_task_url_reserved(project=self.project, slug=fresh.slug))
+        reservation_selects = [
+            q["sql"] for q in queries.captured_queries
+            if q["sql"].startswith("SELECT") and '"tasks_taskurlreservation"' in q["sql"]
+        ]
+        # First candidate plus four 32-suffix windows, not 101 individual reads.
+        self.assertEqual(len(reservation_selects), 5)
 
     def test_claim_suffix_respects_long_slug_field_limit(self):
         first = _create_task(self.project, self.owner, "a" * 255)

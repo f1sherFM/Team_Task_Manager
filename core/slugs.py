@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from django.db import IntegrityError, transaction
 from django.utils.text import slugify
@@ -14,22 +14,31 @@ def generate_unique_slug(
     value: str,
     slug_field: str = "slug",
     scope: dict | None = None,
-    is_reserved: Callable[[str], bool] | None = None,
+    get_reserved_slugs: Callable[[Sequence[str]], set[str]] | None = None,
 ) -> str:
     base_slug = generate_slug(value) or "item"
     max_length = model._meta.get_field(slug_field).max_length
-    slug = base_slug[:max_length].rstrip("-")
-    counter = 2
     filters = scope or {}
+    candidates = [base_slug[:max_length].rstrip("-")]
+    counter = 2
+    while True:
+        taken = set(
+            model.objects.filter(**filters, **{f"{slug_field}__in": candidates})
+            .values_list(slug_field, flat=True)
+        )
+        if get_reserved_slugs is not None:
+            taken.update(get_reserved_slugs(candidates))
+        for slug in candidates:
+            if slug not in taken:
+                return slug
 
-    while model.objects.filter(**filters, **{slug_field: slug}).exists() or (
-        is_reserved is not None and is_reserved(slug)
-    ):
-        suffix = f"-{counter}"
-        slug = f"{base_slug[:max_length - len(suffix)].rstrip('-')}{suffix}"
-        counter += 1
-
-    return slug
+        # Probe the usual unsuffixed slug first, then bound SQL parameter count
+        # by searching 32 suffixes at a time even for long reservation histories.
+        candidates = []
+        for number in range(counter, counter + 32):
+            suffix = f"-{number}"
+            candidates.append(f"{base_slug[:max_length - len(suffix)].rstrip('-')}{suffix}")
+        counter += 32
 
 
 def create_with_unique_slug(
@@ -40,7 +49,7 @@ def create_with_unique_slug(
     slug_field: str = "slug",
     scope: dict | None = None,
     max_attempts: int = 8,
-    is_reserved: Callable[[str], bool] | None = None,
+    get_reserved_slugs: Callable[[Sequence[str]], set[str]] | None = None,
     reserve_slug: Callable[[str], None] | None = None,
 ):
     last_error = None
@@ -51,7 +60,7 @@ def create_with_unique_slug(
             value=value,
             slug_field=slug_field,
             scope=scope,
-            is_reserved=is_reserved,
+            get_reserved_slugs=get_reserved_slugs,
         )
         try:
             with transaction.atomic():

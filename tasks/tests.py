@@ -399,6 +399,38 @@ class TaskTagServiceAndSelectorTests(TestCase):
         delete_task_tag(tag=updated, actor=self.admin)
         self.assertEqual(TaskTag.objects.filter(id=tag.id).count(), 0)
 
+    def test_stale_tag_instance_is_compared_to_locked_database_values(self):
+        tag = create_task_tag(
+            workspace=self.workspace, name="Initial", color="#111111", actor=self.owner
+        )
+        stale = TaskTag.objects.get(pk=tag.pk)
+        update_task_tag(tag=tag, actor=self.admin, name="Changed", color="#222222")
+        # Request two was read before request one committed. It explicitly
+        # reverts both values, which must not be mistaken for a no-op.
+        result = update_task_tag(
+            tag=stale, actor=self.owner, name="Initial", color="#111111"
+        )
+        self.assertEqual((result.name, result.color), ("Initial", "#111111"))
+        result.refresh_from_db()
+        self.assertEqual((result.name, result.color), ("Initial", "#111111"))
+        latest = ActivityLog.objects.filter(action="tag_updated").order_by("pk").last()
+        self.assertEqual(latest.metadata["tag_name"], result.name)
+        self.assertEqual(latest.metadata["tag_color"], result.color)
+
+        update_task_tag(tag=result, actor=self.admin, color="#333333")
+        partial = update_task_tag(tag=stale, actor=self.owner, name="New name")
+        self.assertEqual((partial.name, partial.color), ("New name", "#333333"))
+        partial.refresh_from_db()
+        self.assertEqual(partial.color, "#333333")
+
+    def test_update_tag_deleted_after_read_returns_domain_error(self):
+        tag = create_task_tag(workspace=self.workspace, name="Gone", actor=self.owner)
+        stale = TaskTag.objects.get(pk=tag.pk)
+        delete_task_tag(tag=tag, actor=self.admin)
+        with self.assertRaisesMessage(DomainError, "Tag no longer exists."):
+            update_task_tag(tag=stale, actor=self.owner, name="Gone")
+        self.assertFalse(TaskTag.objects.filter(pk=stale.pk).exists())
+
     def test_tag_selectors(self):
         t1 = create_task_tag(workspace=self.workspace, name="Alpha", actor=self.owner)
         t2 = create_task_tag(workspace=self.workspace, name="Beta", actor=self.owner)

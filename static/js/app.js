@@ -5,6 +5,10 @@
     // Disable eval in HTMX for strict Content Security Policy (CSP) compatibility
     if (window.htmx) {
         window.htmx.config.allowEval = false;
+        // Never cache authenticated HTML in localStorage. Browser history can
+        // still restore via a fresh authorized request; purge legacy snapshots.
+        window.htmx.config.historyCacheSize = 0;
+        try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* storage disabled */ }
     }
 
     // Helper to display dismissible Bootstrap toasts without inline eval
