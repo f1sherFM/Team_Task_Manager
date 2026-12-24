@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -636,7 +637,7 @@ class AgentMCPServerTests(TestCase):
         payload = ttm_get_context()
 
         self.assertEqual(payload["default_actor"], "owner")
-        self.assertTrue(payload["repo_root"].endswith("Team_Task_Manager"))
+        self.assertEqual(Path(payload["repo_root"]), settings.BASE_DIR)
 
     @patch.dict("os.environ", {"TTM_AGENT_DEFAULT_ACTOR": "owner"}, clear=False)
     def test_ttm_list_workspaces_uses_default_actor(self):

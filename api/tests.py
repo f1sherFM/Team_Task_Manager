@@ -68,6 +68,27 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["slug"], self.workspace.slug)
 
+    def test_jwt_obtain_refresh_and_authenticate(self):
+        self.assertEqual(self.client.get("/api/workspaces/").status_code, 401)
+        token = self.client.post(
+            "/api/auth/token/",
+            {"username": self.member.username, "password": "secret123"},
+            format="json",
+        )
+        self.assertEqual(token.status_code, 200)
+        self.assertTrue(token.data["access"])
+
+        refreshed = self.client.post(
+            "/api/auth/token/refresh/", {"refresh": token.data["refresh"]}, format="json"
+        )
+        self.assertEqual(refreshed.status_code, 200)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refreshed.data['access']}")
+        response = self.client.get("/api/workspaces/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["slug"], self.workspace.slug)
+
     def test_outsider_cannot_access_workspace_detail_api(self):
         self.client.force_authenticate(self.outsider)
 
