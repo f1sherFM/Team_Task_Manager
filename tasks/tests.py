@@ -155,13 +155,6 @@ class TaskServiceTests(TestCase):
             },
         )
 
-        if response.status_code != 302:
-            print(
-                "FORM_ERRORS:",
-                response.context["form"].errors,
-                "INLINE_ERRORS:",
-                [f.errors for f in response.context["inline_admin_formsets"][0].formset.forms],
-            )
         self.assertEqual(response.status_code, 302)
         task.refresh_from_db()
         self.assertEqual(task.title, "Updated endpoint")
@@ -1723,7 +1716,7 @@ class KanbanBoardTests(TestCase):
         self.client.force_login(self.owner)
         response = self.client.post(
             status_url,
-            {"status": "in_progress"},
+            {"status": "in_progress", "task_id": self.task_todo.pk},
             headers={"X-TTM-Kanban-Drag": "true"},
         )
         self.assertEqual(response.status_code, 200)
@@ -1745,7 +1738,7 @@ class KanbanBoardTests(TestCase):
         self.client.force_login(self.member)
         response = self.client.post(
             status_url,
-            {"status": "done"},
+            {"status": "done", "task_id": self.task_todo.pk},
             headers={"X-TTM-Kanban-Drag": "true"},
         )
         self.assertEqual(response.status_code, 403)
@@ -1763,7 +1756,7 @@ class KanbanBoardTests(TestCase):
         self.client.force_login(self.owner)
         response = self.client.post(
             status_url,
-            {"status": "in_progress"},
+            {"status": "in_progress", "task_id": self.task_todo.pk},
             headers={"X-TTM-Kanban-Drag": "true"},
         )
         self.assertEqual(response.status_code, 403)
@@ -1819,7 +1812,7 @@ class KanbanBoardTests(TestCase):
         )
         response = self.client.post(
             status_url,
-            {"status": "in_progress"},
+            {"status": "in_progress", "task_id": self.task_todo.pk},
             headers={"X-TTM-Kanban-Drag": "true"},
         )
         self.assertEqual(response.status_code, 401)

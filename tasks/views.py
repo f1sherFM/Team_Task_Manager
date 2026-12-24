@@ -18,6 +18,7 @@ from core.permissions import (
     get_workspace_membership,
     has_membership_role,
 )
+from core.selectors import parse_bool_query
 from projects.models import Project
 from projects.selectors import get_workspace_project_by_slug
 from tasks.forms import TaskCreateForm, TaskUpdateForm
@@ -100,10 +101,17 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
         else:
             search = self.request.GET.get("search", "").strip() or None
             status_val = self.request.GET.get("status", "").strip() or None
+            if status_val not in TaskStatus.values:
+                status_val = None
             priority = self.request.GET.get("priority", "").strip() or None
             assignee_id = self.request.GET.get("assignee", "").strip() or None
             tag_slug = self.request.GET.get("tag", "").strip() or None
             is_overdue = self.request.GET.get("is_overdue", "").strip() or None
+            try:
+                overdue_filter = parse_bool_query(is_overdue, param_name="is_overdue")
+                is_overdue = str(overdue_filter).lower() if overdue_filter is not None else None
+            except ValueError:
+                is_overdue = None
             archived_param = self.request.GET.get("is_archived", "").strip()
 
             if archived_param in ("1", "true"):
@@ -263,6 +271,14 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
         is_htmx = request.headers.get("HX-Request") == "true"
         is_kanban_drag = request.headers.get("X-TTM-Kanban-Drag") == "true"
         new_status = request.POST.get("status")
+        task_id = request.POST.get("task_id")
+
+        # A stale card carries the old numeric ID even if its URL has changed.
+        # Never let a status request mutate a different resolved task.
+        if is_kanban_drag and not task_id:
+            return HttpResponse("Task identity is required. Refresh the board.", status=400)
+        if task_id is not None and task_id != str(self.task.pk):
+            return HttpResponse("Task identity changed. Refresh the board.", status=409)
 
         if not new_status or new_status not in TaskStatus.values:
             if is_htmx or is_kanban_drag:
@@ -290,15 +306,13 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
         except DomainError as exc:
             if is_htmx or is_kanban_drag:
                 error_msg = str(exc)
-                status_code = (
-                    403
-                    if (
-                        "archived" in error_msg.lower()
-                        or "requires" in error_msg.lower()
-                        or "denied" in error_msg.lower()
-                    )
-                    else 400
-                )
+                normalized_error = error_msg.lower().rstrip(".")
+                if normalized_error in ("task no longer exists", "project no longer exists"):
+                    status_code = 409
+                elif any(word in normalized_error for word in ("archived", "requires", "denied")):
+                    status_code = 403
+                else:
+                    status_code = 400
                 return HttpResponse(error_msg, status=status_code)
             messages.error(request, str(exc))
             return redirect(

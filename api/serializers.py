@@ -1,3 +1,4 @@
+from django.db.models import prefetch_related_objects
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -8,7 +9,7 @@ from core.exceptions import DomainError
 from projects.models import Project
 from projects.selectors import get_workspace_project_by_slug
 from projects.services import archive_project, create_project, unarchive_project
-from tasks.models import Task, TaskChecklistItem, TaskTag
+from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag
 from tasks.selectors import (
     get_project_task_by_slug,
     get_project_task_candidates,
@@ -318,6 +319,7 @@ class TaskSerializer(serializers.ModelSerializer):
                 priority=validated_data["priority"],
                 due_date=validated_data.get("due_date"),
                 tags=tags,
+                status=validated_data.get("status", TaskStatus.TODO),
             )
         except (Project.DoesNotExist, DomainError) as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
@@ -424,6 +426,11 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
         except DomainError as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
+        # Services return fresh locked rows, not the eagerly loaded input objects.
+        # Batch-load the relationships consumed by TaskSerializer on those rows.
+        prefetch_related_objects(
+            updated_tasks, "project", "created_by", "assignee", "tags__workspace", "checklist_items"
+        )
         return {
             "updated_count": len(updated_tasks),
             "tasks": updated_tasks,

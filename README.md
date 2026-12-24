@@ -380,9 +380,16 @@ Key server-rendered routes:
 
 - `GET, POST /api/tasks/`
 - `POST /api/tasks/bulk-update/`
-- `GET, PATCH /api/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
+- `GET, PATCH, DELETE /api/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
 - `GET, POST /api/comments/`
 - `DELETE /api/comments/<id>/`
+
+Task URLs are stable for the lifetime of a task. Permanent deletion retires its complete
+workspace/project/task slug route: creating another task with the same title uses a new
+slug, and delayed requests to the retired URL cannot target the replacement task. Use
+the returned slug, rather than deriving it from the title. The migration preserves
+existing live routes and backfills recoverable deletion history; see the
+[release and recovery runbook](docs/TTM_2_0_RELEASE.md) for deployment boundaries.
 
 ### Activity
 

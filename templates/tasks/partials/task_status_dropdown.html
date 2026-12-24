@@ -23,7 +23,7 @@
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'todo' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "todo", "status_context": "{{ status_context }}"}'
+                                hx-vals='{"status": "todo", "status_context": "{{ status_context }}", "task_id": "{{ task.id }}"}'
                                 hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
                                 hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"
@@ -36,7 +36,7 @@
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'in_progress' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "in_progress", "status_context": "{{ status_context }}"}'
+                                hx-vals='{"status": "in_progress", "status_context": "{{ status_context }}", "task_id": "{{ task.id }}"}'
                                 hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
                                 hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"
@@ -49,7 +49,7 @@
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'done' %}active{% endif %}"
                                 type="button"
                                 hx-post="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
-                                hx-vals='{"status": "done", "status_context": "{{ status_context }}"}'
+                                hx-vals='{"status": "done", "status_context": "{{ status_context }}", "task_id": "{{ task.id }}"}'
                                 hx-target="#task-status-{{ status_context }}-{{ task.id }}"
                                 hx-swap="outerHTML"
                                 hx-indicator="#task-status-spinner-{{ status_context }}-{{ task.id }}"

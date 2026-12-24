@@ -211,7 +211,7 @@ def get_kanban_board_tasks(
 
     board = {}
     for col_status, col_name, col_border in column_definitions:
-        if status_value and status_value != col_status:
+        if status_value in TaskStatus.values and status_value != col_status:
             board[col_status] = {
                 "status": col_status,
                 "name": col_name,

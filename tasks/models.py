@@ -109,6 +109,12 @@ class Task(models.Model):
         return self.title
 
 
+class TaskUrlReservation(models.Model):
+    """Retain an allocated route even after its task, project, or workspace is deleted."""
+
+    url_digest = models.CharField(max_length=64, primary_key=True, editable=False)
+
+
 class TaskChecklistItem(models.Model):
     task = models.ForeignKey(
         Task,

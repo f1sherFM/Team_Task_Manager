@@ -70,6 +70,7 @@
             <select name="is_overdue" class="form-select form-select-sm">
                 <option value="">All deadlines</option>
                 <option value="true" {% if current_filters.is_overdue == "true" %}selected{% endif %}>Overdue only</option>
+                <option value="false" {% if current_filters.is_overdue == "false" %}selected{% endif %}>Open, not overdue</option>
             </select>
         </div>
         <div class="col-6 col-sm-4 col-md-2">

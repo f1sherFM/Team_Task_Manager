@@ -23,6 +23,12 @@ jobs:
           pip install -r requirements.txt
       - name: Run ruff
         run: python -m ruff check .
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Run Kanban regression tests
+        run: node --test tasks/tests_js/kanban.test.cjs
 
   django-check:
     runs-on: ubuntu-latest

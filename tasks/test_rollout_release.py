@@ -11,6 +11,7 @@ PRE_RELEASE = "0002_task_tasks_task_project_b78682_idx"
 FIRST_RELEASE = "0003_task_is_archived_taskchecklistitem_tasktag_task_tags_and_more"
 ORIGINAL_HEAD = "0004_tasktag_unique_tag_name_ci_per_workspace"
 REPAIRED_HEAD = "0005_repair_task_archive_db_default"
+CURRENT_HEAD = "0006_task_url_reservation"
 
 
 def migrate_tasks(name):
@@ -42,7 +43,7 @@ def create_old_task(legacy_task, user, project, slug):
 
 class ArchiveDefaultRolloutTests(TransactionTestCase):
     def setUp(self):
-        self.addCleanup(migrate_tasks, REPAIRED_HEAD)
+        self.addCleanup(migrate_tasks, CURRENT_HEAD)
         self.legacy_apps = migrate_tasks(PRE_RELEASE)
         self.legacy_task, self.user, self.workspace, self.project = create_legacy_fixture(
             self.legacy_apps
@@ -115,7 +116,7 @@ class ArchiveDefaultRolloutTests(TransactionTestCase):
 @skipUnless(connection.vendor == "postgresql", "PostgreSQL-specific lock wait regression")
 class DeploymentMigrationTimeoutTests(TransactionTestCase):
     def test_migration_lock_timeout_fails_then_retries_on_same_database(self):
-        self.addCleanup(migrate_tasks, REPAIRED_HEAD)
+        self.addCleanup(migrate_tasks, CURRENT_HEAD)
         migrate_tasks(PRE_RELEASE)
         blocker = connection.copy(alias="migration_lock_holder")
         try:

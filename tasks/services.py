@@ -14,7 +14,8 @@ from core.permissions import (
 )
 from core.slugs import create_with_unique_slug
 from projects.models import Project
-from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag
+from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag, TaskUrlReservation
+from tasks.url_identity import is_task_url_reserved, task_url_digest
 from tasks.validators import validate_hex_color
 from workspaces.models import Workspace
 
@@ -104,10 +105,15 @@ def create_task(
             if tag.workspace_id != project.workspace_id:
                 raise DomainError("Cannot assign a tag from a different workspace.")
 
+    def reserve_slug(slug: str) -> None:
+        TaskUrlReservation.objects.create(url_digest=task_url_digest(project=project, slug=slug))
+
     task = create_with_unique_slug(
         model=Task,
         value=title,
         scope={"project": project},
+        is_reserved=lambda slug: is_task_url_reserved(project=project, slug=slug),
+        reserve_slug=reserve_slug,
         create_kwargs={
             "project": project,
             "title": title,
@@ -374,6 +380,11 @@ def delete_task(*, task: Task, actor) -> None:
     if not can_delete_task(task=task, user=actor):
         raise DomainError("Only task creator or workspace admin can delete tasks.")
 
+    # Legacy rows inserted before the reservation deployment may not have a
+    # claim yet. Never release a URL even when its task is permanently deleted.
+    TaskUrlReservation.objects.get_or_create(
+        url_digest=task_url_digest(project=task.project, slug=task.slug)
+    )
     workspace = task.project.workspace
     task_id = str(task.id)
     metadata = {

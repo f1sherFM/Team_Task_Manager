@@ -14,6 +14,7 @@ from projects.services import create_project
 from tasks.models import TaskPriority, TaskStatus
 from tasks.selectors import get_project_tasks
 from tasks.services import UNSET, create_task, update_task
+from tasks.url_identity import is_task_url_reserved
 from workspaces.models import Membership, Workspace
 from workspaces.selectors import get_user_workspaces, get_workspace_members
 
@@ -211,7 +212,7 @@ def create_task_for_agent(
     effective_priority = priority or TaskPriority.MEDIUM
     effective_status = status or TaskStatus.TODO
 
-    task = create_task(
+    return create_task(
         project=project,
         title=title,
         description=description,
@@ -219,10 +220,8 @@ def create_task_for_agent(
         due_date=due_date_value,
         assignee=assignee,
         created_by=actor,
+        status=effective_status,
     )
-    if effective_status != TaskStatus.TODO:
-        task = update_task(task=task, actor=actor, status=effective_status)
-    return task
 
 
 def update_task_for_agent(
@@ -692,8 +691,11 @@ def resolve_task(*, project: Project, task_ref: str):
     queryset = get_project_tasks(project=project)
     task_ref = task_ref.strip()
     task = queryset.filter(slug=task_ref).first()
-    if task is None:
-        task = queryset.filter(title__iexact=task_ref).first()
+    if task is not None:
+        return task
+    if is_task_url_reserved(project=project, slug=task_ref):
+        raise DomainError(f'Task reference "{task_ref}" has been retired.')
+    task = queryset.filter(title__iexact=task_ref).first()
     if task is not None:
         return task
 

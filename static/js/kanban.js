@@ -3,6 +3,9 @@
     'use strict';
 
     var sortableInstances = [];
+    var pendingQuickAdds = new WeakMap(); // XHR -> submission snapshot
+    var pendingQuickAddKeys = new Map(); // stable form key -> pending XHR
+    var boardDrafts = new Map();
 
     function getCsrfToken() {
         var bodyHeaders = document.body.getAttribute('hx-headers');
@@ -91,6 +94,35 @@
         }
     }
 
+    function refreshBoardView() {
+        if (window.htmx && document.getElementById('task-filter-form')) {
+            window.htmx.trigger(document.body, 'taskStatusChanged');
+        }
+    }
+
+    function hasActiveFilters() {
+        var filterForm = document.getElementById('task-filter-form');
+        if (!filterForm) return false;
+        return Array.from(new FormData(filterForm).entries()).some(function (entry) {
+            return entry[1] !== '' && (entry[0] !== 'is_archived' || entry[1] !== '0');
+        });
+    }
+
+    function statusMatchesFilters(newStatus) {
+        var filterForm = document.getElementById('task-filter-form');
+        if (!filterForm) return true;
+        var status = filterForm.querySelector('select[name="status"]');
+        var overdue = filterForm.querySelector('select[name="is_overdue"]');
+        // Both explicit deadline filters exclude completed tasks on the server.
+        return (!status || !status.value || status.value === newStatus) &&
+            (!overdue || !overdue.value || newStatus !== 'done');
+    }
+
+    function isCurrentBoard(fromList, toList, oldStatus, newStatus) {
+        return document.getElementById('kanban-cards-' + oldStatus) === fromList &&
+            document.getElementById('kanban-cards-' + newStatus) === toList;
+    }
+
     // 2. Helpers for optimistic UI updates & synchronization
     function updateColumnCount(status, delta) {
         var badge = document.getElementById('column-count-' + status);
@@ -137,7 +169,8 @@
 
     function revertCardPosition(itemEl, fromList, oldIndex) {
         var children = Array.prototype.filter.call(fromList.children, function (el) {
-            return !el.classList.contains('kanban-empty-placeholder');
+            // SortableJS oldIndex includes the placeholder; exclude only the moved card.
+            return el !== itemEl;
         });
         if (oldIndex >= children.length) {
             fromList.appendChild(itemEl);
@@ -178,11 +211,7 @@
         var listCard = document.getElementById('task-card-' + taskId);
         if (!listCard) return;
 
-        var filterForm = document.getElementById('task-filter-form');
-        var statusSelect = filterForm ? filterForm.querySelector('select[name="status"]') : null;
-        var activeStatusFilter = statusSelect ? statusSelect.value : '';
-
-        if (activeStatusFilter && activeStatusFilter !== newStatus) {
+        if (!statusMatchesFilters(newStatus)) {
             listCard.remove();
             return;
         }
@@ -258,6 +287,13 @@
                     }
 
                     var statusUrl = itemEl.getAttribute('data-status-url');
+                    var taskId = itemEl.getAttribute('data-task-id');
+                    if (!taskId || !/^[1-9][0-9]*$/.test(taskId)) {
+                        revertCardPosition(itemEl, fromList, evt.oldIndex);
+                        showToast('Task identity is missing. Refreshing the board.', 'danger');
+                        refreshBoardView();
+                        return;
+                    }
                     var csrfToken = getCsrfToken();
 
                     // Optimistic UI updates
@@ -277,8 +313,11 @@
                             'X-TTM-Kanban-Drag': 'true',
                             'Accept': 'application/json'
                         },
-                        body: 'status=' + encodeURIComponent(newStatus)
+                        body: 'task_id=' + encodeURIComponent(taskId) + '&status=' + encodeURIComponent(newStatus)
                     }).then(function (response) {
+                        if ([404, 409, 410].indexOf(response.status) !== -1) {
+                            throw new Error('STALE_TASK');
+                        }
                         if (response.status === 401) {
                             throw new Error('SESSION_EXPIRED');
                         }
@@ -294,28 +333,46 @@
                         }
                         return response.json();
                     }).then(function (data) {
-                        if (!data || data.success !== true || data.status !== newStatus) {
-                            throw new Error((data && data.error) || 'Status update mismatch.');
+                        if (!data || data.success !== true || data.status !== newStatus ||
+                            String(data.task_id) !== taskId) {
+                            throw new Error('STALE_TASK');
                         }
-                        // Confirmed success!
+                        // Confirmed success for the exact dragged identity.
                         itemEl.removeAttribute('data-busy');
                         itemEl.classList.remove('opacity-75');
+                        if (!isCurrentBoard(fromList, toList, oldStatus, newStatus)) {
+                            // Filters/another action swapped the board while the write was pending.
+                            refreshBoardView();
+                            return;
+                        }
                         itemEl.setAttribute('data-status', newStatus);
-                        updateCardStatusDropdown(itemEl, newStatus);
-
-                        // Synchronize List view
-                        syncListViewCard(itemEl.getAttribute('data-task-id'), newStatus);
+                        if (statusMatchesFilters(newStatus)) {
+                            updateCardStatusDropdown(itemEl, newStatus);
+                        } else {
+                            itemEl.remove();
+                            updateColumnCount(newStatus, -1);
+                            checkEmptyPlaceholders();
+                        }
+                        syncListViewCard(taskId, newStatus);
+                        // Refresh filtered columns from the server to reconcile counts and cursors.
+                        // Unfiltered boards retain the normal immediate move without an extra GET.
+                        if (hasActiveFilters()) refreshBoardView();
                     }).catch(function (err) {
                         // Rollback on 401/403/404/500, network error, or invalid response
                         itemEl.removeAttribute('data-busy');
                         itemEl.classList.remove('opacity-75');
-                        revertCardPosition(itemEl, fromList, evt.oldIndex);
-                        updateColumnCount(oldStatus, 1);
-                        updateColumnCount(newStatus, -1);
-                        checkEmptyPlaceholders();
+                        if (isCurrentBoard(fromList, toList, oldStatus, newStatus)) {
+                            revertCardPosition(itemEl, fromList, evt.oldIndex);
+                            updateColumnCount(oldStatus, 1);
+                            updateColumnCount(newStatus, -1);
+                            checkEmptyPlaceholders();
+                        }
 
                         var errorMsg = 'Failed to update task status.';
-                        if (err.message === 'SESSION_EXPIRED') {
+                        if (err.message === 'STALE_TASK') {
+                            errorMsg = 'This card no longer matches the current task. Refreshing the board.';
+                            refreshBoardView();
+                        } else if (err.message === 'SESSION_EXPIRED') {
                             errorMsg = 'Your session has expired. Please log in again to perform changes.';
                         } else if (err.message === 'INVALID_RESPONSE') {
                             errorMsg = 'Unexpected server response. Please refresh the page.';
@@ -340,17 +397,38 @@
         return 'ttm_quick_add:' + userId + ':' + window.location.pathname + ':' + status.value;
     }
 
-    function preserveDraft(form) {
+    function readQuickAddDraft(form) {
         var title = form.querySelector('.quick-add-title-input');
         var priority = form.querySelector('select[name="priority"]');
-        if (!title || !title.value) return true;
+        return {title: title ? title.value : '', priority: priority ? priority.value : 'medium'};
+    }
+
+    function sameDraft(a, b) {
+        return a.title === b.title && a.priority === b.priority;
+    }
+
+    function showQuickAddDraft(form, draft) {
+        var title = form.querySelector('.quick-add-title-input');
+        if (!draft || typeof draft.title !== 'string' || !title) return false;
+        title.value = draft.title;
+        var priority = form.querySelector('select[name="priority"]');
+        if (priority && ['low', 'medium', 'high'].indexOf(draft.priority) !== -1) {
+            priority.value = draft.priority;
+        }
+        form.closest('.kanban-quick-add-form').classList.remove('d-none');
+        var status = form.querySelector('input[name="status"]');
+        var toggle = status && document.querySelector('.btn-toggle-quick-add[data-status="' + status.value + '"]');
+        if (toggle) toggle.classList.add('d-none');
+        return true;
+    }
+
+    function preserveDraft(form) {
+        var draft = readQuickAddDraft(form);
+        if (!draft.title) return true;
         var key = draftKey(form);
         if (!key) return false;
         try {
-            sessionStorage.setItem(key, JSON.stringify({
-                title: title.value,
-                priority: priority ? priority.value : 'medium'
-            }));
+            sessionStorage.setItem(key, JSON.stringify(draft));
             return true;
         } catch (e) {
             return false;
@@ -363,26 +441,81 @@
             if (!key) return;
             try {
                 var saved = JSON.parse(sessionStorage.getItem(key) || 'null');
-                var title = form.querySelector('.quick-add-title-input');
-                if (!saved || typeof saved.title !== 'string' || !title) return;
-                title.value = saved.title;
-                var priority = form.querySelector('select[name="priority"]');
-                if (priority && ['low', 'medium', 'high'].indexOf(saved.priority) !== -1) {
-                    priority.value = saved.priority;
-                }
-                form.closest('.kanban-quick-add-form').classList.remove('d-none');
-                var status = form.querySelector('input[name="status"]');
-                var toggle = status && document.querySelector('.btn-toggle-quick-add[data-status="' + status.value + '"]');
-                if (toggle) toggle.classList.add('d-none');
-                sessionStorage.removeItem(key);
+                if (showQuickAddDraft(form, saved)) sessionStorage.removeItem(key);
             } catch (e) {
                 // Storage may be disabled; avoid touching the server or throwing.
             }
         });
     }
 
+    // A board refresh replaces the entire set of forms. Preserve all visible
+    // drafts until their exact submission is acknowledged, including in-flight ones.
+    function captureBoardDrafts() {
+        boardDrafts.clear();
+        document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
+            var key = draftKey(form);
+            var draft = readQuickAddDraft(form);
+            if (key && draft.title && !form.closest('.kanban-quick-add-form').classList.contains('d-none')) {
+                boardDrafts.set(key, draft);
+            }
+        });
+    }
+
+    function restoreBoardDrafts() {
+        document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
+            var draft = boardDrafts.get(draftKey(form));
+            if (draft) showQuickAddDraft(form, draft);
+        });
+        boardDrafts.clear();
+    }
+
     function quickAddForm(elt) {
         return elt && elt.closest('.kanban-quick-add-form') && elt.closest('form');
+    }
+
+    function liveQuickAddForm(pending) {
+        if (!pending.key) return pending.form;
+        return Array.from(document.querySelectorAll('.kanban-quick-add-form form')).find(function (form) {
+            return draftKey(form) === pending.key;
+        }) || pending.form;
+    }
+
+    function preserveRedirectDraft(evt) {
+        var xhr = evt.detail.xhr;
+        var pending = xhr && pendingQuickAdds.get(xhr);
+        var form = pending ? liveQuickAddForm(pending) : quickAddForm(evt.detail.elt);
+        if (form && xhr && xhr.getResponseHeader('HX-Redirect') && !preserveDraft(form)) {
+            // When storage is unavailable, keep the unsaved title on this page.
+            evt.preventDefault();
+            showToast('Session expired. Copy your task title before signing in again.', 'danger');
+        }
+    }
+
+    function finishQuickAdd(xhr) {
+        var pending = xhr && pendingQuickAdds.get(xhr);
+        if (!pending) return;
+        pendingQuickAdds.delete(xhr);
+        if (pendingQuickAddKeys.get(pending.key) === xhr) pendingQuickAddKeys.delete(pending.key);
+        if (pending.redirectHandler) {
+            pending.form.removeEventListener('htmx:beforeOnLoad', pending.redirectHandler);
+        }
+        if (xhr.status < 200 || xhr.status >= 300 || xhr.getResponseHeader('HX-Redirect') ||
+            xhr.getResponseHeader('X-TTM-Task-Created') !== 'true') return;
+
+        // The source form may have disappeared in an outer board swap. Clear the
+        // replacement only if it still contains the acknowledged title AND priority.
+        var form = liveQuickAddForm(pending);
+        var captured = boardDrafts.get(pending.key);
+        if (captured && sameDraft(captured, pending.draft)) boardDrafts.delete(pending.key);
+        if (!sameDraft(readQuickAddDraft(form), pending.draft)) return;
+        try { if (pending.key) sessionStorage.removeItem(pending.key); } catch (e) { /* storage disabled */ }
+        var titleInput = form.querySelector('.quick-add-title-input');
+        if (titleInput) titleInput.value = '';
+        var container = form.closest('.kanban-quick-add-form');
+        if (container) container.classList.add('d-none');
+        var status = form.querySelector('input[name="status"]');
+        var toggleBtn = status && document.querySelector('.btn-toggle-quick-add[data-status="' + status.value + '"]');
+        if (toggleBtn) toggleBtn.classList.remove('d-none');
     }
 
     // 4. Main Init
@@ -399,6 +532,13 @@
         restoreDrafts();
     });
 
+    document.addEventListener('htmx:beforeSwap', function (evt) {
+        var target = evt.detail.target;
+        if (target && target.id === 'tasks-view-container' && evt.detail.shouldSwap !== false) {
+            captureBoardDrafts();
+        }
+    });
+
     document.addEventListener('htmx:afterSwap', function (evt) {
         var target = evt.detail.target;
         if (target && (target.id === 'tasks-view-container' || target.id === 'task-list-container' || target.closest('#kanban-board-view'))) {
@@ -406,42 +546,46 @@
         }
     });
 
-    // beforeOnLoad runs before HTMX processes HX-Redirect and navigates away.
-    document.addEventListener('htmx:beforeOnLoad', function (evt) {
-        var xhr = evt.detail.xhr;
+    // HTMX settles id-matched DOM attributes after afterSwap. Restore the quick
+    // form open/closed state only once those server-rendered attributes settle.
+    document.addEventListener('htmx:afterSettle', function (evt) {
+        var target = evt.detail.target;
+        if (target && target.id === 'tasks-view-container') restoreBoardDrafts();
+    });
+
+    document.addEventListener('htmx:beforeRequest', function (evt) {
         var form = quickAddForm(evt.detail.elt);
-        if (form && xhr && xhr.getResponseHeader('HX-Redirect') && !preserveDraft(form)) {
-            // When storage is unavailable, keep the unsaved title on this page.
+        var xhr = evt.detail.xhr;
+        if (!form || !xhr) return;
+        var key = draftKey(form);
+        if (key && pendingQuickAddKeys.has(key)) {
             evt.preventDefault();
-            showToast('Session expired. Copy your task title before signing in again.', 'danger');
+            showToast('Task creation is still pending. Wait for its result before submitting again.', 'warning');
+            return;
+        }
+        var pending = {form: form, key: key, draft: readQuickAddDraft(form)};
+        pendingQuickAdds.set(xhr, pending);
+        if (key) pendingQuickAddKeys.set(key, xhr);
+        // If a board swap detaches the initiating form, HTMX's error/abort
+        // events may no longer bubble to document. XHR still reports loadend.
+        if (typeof xhr.addEventListener === 'function') {
+            xhr.addEventListener('loadend', function () { finishQuickAdd(xhr); }, {once: true});
+        }
+        if (typeof form.addEventListener === 'function') {
+            pending.redirectHandler = function (redirectEvt) {
+                if (!form.isConnected && redirectEvt.detail.xhr === xhr) preserveRedirectDraft(redirectEvt);
+            };
+            form.addEventListener('htmx:beforeOnLoad', pending.redirectHandler);
         }
     });
+
+    // beforeOnLoad runs before HTMX processes HX-Redirect and navigates away.
+    document.addEventListener('htmx:beforeOnLoad', preserveRedirectDraft);
 
     // Only the explicit commit acknowledgment may clear the quick-create form.
     // A login HX-Redirect is a 200 response; filtered creations may be empty 200s.
     document.addEventListener('htmx:afterRequest', function (evt) {
-        var xhr = evt.detail.xhr;
-        var form = quickAddForm(evt.detail.elt);
-        if (form && xhr && xhr.status >= 200 && xhr.status < 300 &&
-            !xhr.getResponseHeader('HX-Redirect') && xhr.getResponseHeader('X-TTM-Task-Created') === 'true') {
-            var key = draftKey(form);
-            try { if (key) sessionStorage.removeItem(key); } catch (e) { /* storage disabled */ }
-            var titleInput = form.querySelector('.quick-add-title-input');
-            if (titleInput) {
-                titleInput.value = '';
-            }
-            var container = form.closest('.kanban-quick-add-form');
-            if (container) {
-                container.classList.add('d-none');
-            }
-            var status = form.querySelector('input[name="status"]');
-            if (status) {
-                var toggleBtn = document.querySelector('.btn-toggle-quick-add[data-status="' + status.value + '"]');
-                if (toggleBtn) {
-                    toggleBtn.classList.remove('d-none');
-                }
-            }
-        }
+        finishQuickAdd(evt.detail.xhr);
     });
 
     // View Switcher clicks

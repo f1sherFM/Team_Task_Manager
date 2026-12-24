@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from django.conf import settings
@@ -7,9 +8,11 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
+from activity.models import ActivityLog
+from core.exceptions import DomainError
 from projects.services import create_project
 from tasks.models import Task
-from tasks.services import create_task
+from tasks.services import create_task, delete_task
 from workspaces.services import create_workspace
 
 
@@ -127,6 +130,80 @@ class HtmxReleaseRegressionTests(TestCase):
         )
         self.assertContains(response, f'id="task-status-board-{self.task.id}"')
         self.assertNotContains(response, f'id="task-status-list-{self.task.id}"')
+
+    def test_stale_drag_identity_never_mutates_resolved_task_or_log(self):
+        self.client.force_login(self.owner)
+        other = create_task(
+            project=self.project, title="Other task", description="", priority="medium",
+            due_date=None, assignee=None, created_by=self.owner,
+        )
+        log_count = ActivityLog.objects.count()
+        for task_id, expected in ((None, 400), (other.pk, 409), ("invalid", 409)):
+            with self.subTest(task_id=task_id):
+                data = {"status": "done"}
+                if task_id is not None:
+                    data["task_id"] = task_id
+                response = self.client.post(
+                    self.status_url, data, headers={"X-TTM-Kanban-Drag": "true"}
+                )
+                self.assertEqual(response.status_code, expected)
+        self.task.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual((self.task.status, other.status), ("todo", "todo"))
+        self.assertEqual(ActivityLog.objects.count(), log_count)
+        correct = self.client.post(
+            self.status_url, {"status": "done", "task_id": self.task.pk},
+            headers={"X-TTM-Kanban-Drag": "true"},
+        )
+        self.assertEqual(correct.status_code, 200)
+        self.assertEqual(correct.json()["task_id"], self.task.pk)
+        self.assertEqual(correct.json()["status"], "done")
+
+    def test_concurrent_disappearance_after_url_resolution_is_conflict(self):
+        self.client.force_login(self.owner)
+        log_count = ActivityLog.objects.count()
+        for error_msg in ("Task no longer exists.", "Project no longer exists."):
+            for headers in ({"X-TTM-Kanban-Drag": "true"}, {"HX-Request": "true"}):
+                with self.subTest(error_msg=error_msg, headers=headers), patch(
+                    "tasks.views.change_task_status", side_effect=DomainError(error_msg)
+                ):
+                    response = self.client.post(
+                        self.status_url, {"status": "done", "task_id": self.task.pk},
+                        headers=headers,
+                    )
+                    self.assertEqual(response.status_code, 409)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "todo")
+        self.assertEqual(ActivityLog.objects.count(), log_count)
+
+    def test_deleted_card_url_cannot_act_on_recreated_same_title(self):
+        self.client.force_login(self.owner)
+        old_id = self.task.pk
+        old_slug = self.task.slug
+        delete_task(task=self.task, actor=self.owner)
+        replacement = create_task(
+            project=self.project, title="Existing task", description="", priority="medium",
+            due_date=None, assignee=None, created_by=self.owner,
+        )
+        self.assertNotEqual(replacement.slug, old_slug)
+        self.assertEqual(self.client.get(self.detail_url).status_code, 404)
+        self.assertEqual(self.client.post(
+            self.status_url, {"status": "done", "task_id": old_id},
+            headers={"X-TTM-Kanban-Drag": "true"},
+        ).status_code, 404)
+        self.assertEqual(self.client.post(self.status_url, {"status": "done"}).status_code, 404)
+        replacement.refresh_from_db()
+        self.assertEqual(replacement.status, "todo")
+
+    def test_unknown_status_filter_consistently_shows_board_and_list(self):
+        self.client.force_login(self.owner)
+        response = self.client.get(self.list_url, {"status": "unknown"})
+        self.assertContains(response, f'id="kanban-card-{self.task.id}"', count=1)
+        self.assertContains(response, f'id="task-card-{self.task.id}"', count=1)
+        self.assertContains(response, 'name="filter_status" value=""')
+        filtered = self.client.get(self.list_url, {"status": "done"})
+        self.assertNotContains(filtered, f'id="kanban-card-{self.task.id}"')
+        self.assertNotContains(filtered, f'id="task-card-{self.task.id}"')
 
     def test_filters_keep_clear_control_and_only_listen_to_local_selects(self):
         self.client.force_login(self.owner)

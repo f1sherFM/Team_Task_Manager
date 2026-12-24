@@ -50,6 +50,16 @@ if not defined PYTHON_BOOTSTRAP (
     exit /b 1
 )
 
+rem Do not clear the interpreter or environment that will execute venv --clear.
+rem Check both lexical and resolved paths, irrespective of VIRTUAL_ENV or path casing.
+%PYTHON_BOOTSTRAP% -c "import os, sys; norm=lambda p: os.path.normcase(os.path.abspath(p)); target=sys.argv[1]; paths=(sys.executable,sys.prefix); roots=(norm(target),norm(os.path.realpath(target))); candidates=[norm(p) for x in paths for p in (x,os.path.realpath(x))]; sys.exit(1 if any(p == r or p.startswith(r+os.sep) for p in candidates for r in roots) else 0)" "%ROOT%.venv" >nul 2>&1
+if errorlevel 1 (
+    echo [TTM] Cannot safely rebuild .venv using the selected Python runtime.
+    echo [TTM] Deactivate the target environment or select a Python installation outside .venv.
+    pause
+    exit /b 1
+)
+
 echo [TTM] Rebuilding local virtual environment with %PYTHON_BOOTSTRAP%...
 %PYTHON_BOOTSTRAP% -m venv "%ROOT%.venv" --clear
 if errorlevel 1 (
