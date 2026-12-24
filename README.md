@@ -252,8 +252,8 @@ Render behavior:
 
 - installs dependencies in `build.sh`
 - collects static files during build
-- runs migrations in `preDeployCommand`
-- starts Gunicorn with a Uvicorn worker
+- applies migrations on startup for the free web service
+- starts Gunicorn with a Uvicorn worker after migrations succeed
 - uses `/healthz/` for health checks
 - exposes `/readyz/` for deeper readiness validation
 - auto-configures secure proxy and HTTPS-related settings when `RENDER` is present
@@ -272,9 +272,8 @@ python manage.py createsuperuser
 
 Manual Render values:
 
-- Build Command: `./build.sh`
-- Pre-Deploy Command: `python manage.py migrate --no-input`
-- Start Command: `python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT`
+- Build Command: `bash build.sh`
+- Start Command: `python manage.py migrate --no-input && exec python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind "0.0.0.0:$PORT"`
 
 ### Docker
 
