@@ -95,6 +95,66 @@ class ApiPermissionTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    def test_create_task_rejects_unknown_assignee(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.post(
+            "/api/tasks/",
+            {
+                "title": "Invalid assignment",
+                "priority": "medium",
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "assignee_id": self.outsider.pk + 1000,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assignee_id", response.data)
+        self.assertFalse(self.project.tasks.filter(title="Invalid assignment").exists())
+
+    def test_task_patch_rejects_invalid_assignees_without_changing_task(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        create_workspace(owner=self.outsider, name="Other workspace")
+        self.client.force_authenticate(self.admin)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/"
+        )
+        event_count = ActivityLog.objects.filter(workspace=self.workspace).count()
+
+        for invalid_id in (self.outsider.pk + 1000, self.outsider.pk, 0):
+            with self.subTest(assignee_id=invalid_id):
+                response = self.client.patch(
+                    url,
+                    {"assignee_id": invalid_id, "description": "Must not be saved"},
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("assignee_id", response.data)
+                self.task.refresh_from_db()
+                self.assertEqual(self.task.assignee, self.member)
+                self.assertEqual(self.task.description, "")
+                self.assertEqual(
+                    ActivityLog.objects.filter(workspace=self.workspace).count(), event_count
+                )
+
+    def test_admin_can_clear_task_assignee_with_null(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.patch(
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/tasks/{self.task.slug}/",
+            {"assignee_id": None},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.task.refresh_from_db()
+        self.assertIsNone(self.task.assignee_id)
+
     def test_assignee_can_change_task_status_via_api(self):
         assign_task(task=self.task, assignee=self.member, actor=self.admin)
         self.client.force_authenticate(self.member)
@@ -467,6 +527,7 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_task_patch_updates_only_provided_fields(self):
+        assign_task(task=self.task, assignee=self.admin, actor=self.admin)
         self.client.force_authenticate(self.member)
 
         response = self.client.patch(
@@ -480,6 +541,7 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(self.task.description, "Updated description only")
         self.assertEqual(self.task.title, "Ship API")
         self.assertEqual(self.task.status, "todo")
+        self.assertEqual(self.task.assignee, self.admin)
 
     def test_task_patch_rejects_invalid_field(self):
         self.client.force_authenticate(self.member)
@@ -814,6 +876,40 @@ class ApiPermissionTests(TestCase):
         second_task.refresh_from_db()
         self.assertEqual(self.task.description, "")
         self.assertEqual(second_task.description, "Original second")
+
+    def test_bulk_update_rejects_unknown_assignee_without_changing_tasks(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        second_task = create_task(
+            project=self.project,
+            title="Second bulk task",
+            description="",
+            priority="medium",
+            due_date=None,
+            assignee=self.owner,
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.post(
+            "/api/tasks/bulk-update/",
+            {
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "task_slugs": [self.task.slug, second_task.slug],
+                "assignee_id": self.outsider.pk + 1000,
+                "status": "done",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assignee_id", response.data)
+        self.task.refresh_from_db()
+        second_task.refresh_from_db()
+        self.assertEqual(self.task.assignee, self.member)
+        self.assertEqual(second_task.assignee, self.owner)
+        self.assertEqual(self.task.status, "todo")
+        self.assertEqual(second_task.status, "todo")
 
     def test_bulk_update_api_rejects_unknown_task_slug(self):
         self.client.force_authenticate(self.admin)

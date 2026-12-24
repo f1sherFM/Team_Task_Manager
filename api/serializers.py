@@ -1,4 +1,3 @@
-from django.contrib.auth import get_user_model
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -12,6 +11,7 @@ from projects.services import archive_project, create_project, unarchive_project
 from tasks.models import Task, TaskChecklistItem, TaskTag
 from tasks.selectors import (
     get_project_task_by_slug,
+    get_project_task_candidates,
     get_workspace_tags,
 )
 from tasks.services import (
@@ -42,7 +42,15 @@ from workspaces.services import (
     transfer_workspace_ownership,
 )
 
-User = get_user_model()
+
+def _resolve_task_assignee(*, project: Project, assignee_id):
+    if assignee_id is UNSET or assignee_id is None:
+        return assignee_id
+
+    assignee = get_project_task_candidates(project=project).filter(pk=assignee_id).first()
+    if assignee is None:
+        raise serializers.ValidationError({"assignee_id": "Select a member of this workspace."})
+    return assignee
 
 
 class WorkspaceSerializer(serializers.ModelSerializer):
@@ -211,7 +219,9 @@ class TaskSerializer(serializers.ModelSerializer):
     project = serializers.CharField(source="project.slug", read_only=True)
     created_by = serializers.CharField(source="created_by.username", read_only=True)
     assignee = serializers.CharField(source="assignee.username", read_only=True)
-    assignee_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    assignee_id = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True, min_value=1
+    )
     tags = TaskTagSerializer(many=True, read_only=True)
     tag_ids = serializers.ListField(
         child=serializers.IntegerField(),
@@ -293,7 +303,7 @@ class TaskSerializer(serializers.ModelSerializer):
                 project_slug=project_slug,
                 user=request.user,
             )
-            assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
+            assignee = _resolve_task_assignee(project=project, assignee_id=assignee_id)
             tags = None
             if tag_ids:
                 tags = list(get_workspace_tags(workspace=project.workspace).filter(id__in=tag_ids))
@@ -317,9 +327,7 @@ class TaskSerializer(serializers.ModelSerializer):
         assignee_id = validated_data.pop("assignee_id", UNSET)
         tag_ids = validated_data.pop("tag_ids", UNSET)
         try:
-            assignee = UNSET
-            if assignee_id is not UNSET:
-                assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
+            assignee = _resolve_task_assignee(project=instance.project, assignee_id=assignee_id)
             tags = UNSET
             if tag_ids is not UNSET:
                 tags = list(
@@ -359,7 +367,7 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
         required=False,
     )
     due_date = serializers.DateField(required=False, allow_null=True)
-    assignee_id = serializers.IntegerField(required=False, allow_null=True)
+    assignee_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     updated_count = serializers.IntegerField(read_only=True)
     tasks = TaskSerializer(many=True, read_only=True)
 
@@ -400,9 +408,7 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
                 {"task_slugs": [f"Unknown task slugs: {', '.join(missing_slugs)}"]}
             )
 
-        assignee = UNSET
-        if assignee_id is not UNSET:
-            assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
+        assignee = _resolve_task_assignee(project=project, assignee_id=assignee_id)
 
         try:
             updated_tasks = bulk_update_tasks(
