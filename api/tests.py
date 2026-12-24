@@ -1,17 +1,26 @@
 from datetime import timedelta
+from types import SimpleNamespace
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from activity.models import ActivityLog
 from activity.services import log_activity
+from api.serializers import TaskSerializer
 from comments.services import add_comment
 from projects.models import Project
 from projects.services import archive_project, create_project
-from tasks.models import Task
-from tasks.services import assign_task, create_task
+from tasks.models import Task, TaskChecklistItem, TaskTag
+from tasks.services import (
+    add_checklist_item,
+    assign_task,
+    create_task,
+    create_task_tag,
+)
 from workspaces.models import Invitation, Membership, MembershipRole
 from workspaces.services import create_invitation, create_workspace
 
@@ -63,6 +72,27 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(response.data["count"], 1)
         self.assertEqual(response.data["results"][0]["slug"], self.workspace.slug)
 
+    def test_jwt_obtain_refresh_and_authenticate(self):
+        self.assertEqual(self.client.get("/api/workspaces/").status_code, 401)
+        token = self.client.post(
+            "/api/auth/token/",
+            {"username": self.member.username, "password": "secret123"},
+            format="json",
+        )
+        self.assertEqual(token.status_code, 200)
+        self.assertTrue(token.data["access"])
+
+        refreshed = self.client.post(
+            "/api/auth/token/refresh/", {"refresh": token.data["refresh"]}, format="json"
+        )
+        self.assertEqual(refreshed.status_code, 200)
+
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {refreshed.data['access']}")
+        response = self.client.get("/api/workspaces/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["count"], 1)
+        self.assertEqual(response.data["results"][0]["slug"], self.workspace.slug)
+
     def test_outsider_cannot_access_workspace_detail_api(self):
         self.client.force_authenticate(self.outsider)
 
@@ -89,6 +119,66 @@ class ApiPermissionTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_create_task_rejects_unknown_assignee(self):
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.post(
+            "/api/tasks/",
+            {
+                "title": "Invalid assignment",
+                "priority": "medium",
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "assignee_id": self.outsider.pk + 1000,
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assignee_id", response.data)
+        self.assertFalse(self.project.tasks.filter(title="Invalid assignment").exists())
+
+    def test_task_patch_rejects_invalid_assignees_without_changing_task(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        create_workspace(owner=self.outsider, name="Other workspace")
+        self.client.force_authenticate(self.admin)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/"
+        )
+        event_count = ActivityLog.objects.filter(workspace=self.workspace).count()
+
+        for invalid_id in (self.outsider.pk + 1000, self.outsider.pk, 0):
+            with self.subTest(assignee_id=invalid_id):
+                response = self.client.patch(
+                    url,
+                    {"assignee_id": invalid_id, "description": "Must not be saved"},
+                    format="json",
+                )
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("assignee_id", response.data)
+                self.task.refresh_from_db()
+                self.assertEqual(self.task.assignee, self.member)
+                self.assertEqual(self.task.description, "")
+                self.assertEqual(
+                    ActivityLog.objects.filter(workspace=self.workspace).count(), event_count
+                )
+
+    def test_admin_can_clear_task_assignee_with_null(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.patch(
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/tasks/{self.task.slug}/",
+            {"assignee_id": None},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.task.refresh_from_db()
+        self.assertIsNone(self.task.assignee_id)
 
     def test_assignee_can_change_task_status_via_api(self):
         assign_task(task=self.task, assignee=self.member, actor=self.admin)
@@ -462,6 +552,7 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
     def test_task_patch_updates_only_provided_fields(self):
+        assign_task(task=self.task, assignee=self.admin, actor=self.admin)
         self.client.force_authenticate(self.member)
 
         response = self.client.patch(
@@ -475,6 +566,7 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(self.task.description, "Updated description only")
         self.assertEqual(self.task.title, "Ship API")
         self.assertEqual(self.task.status, "todo")
+        self.assertEqual(self.task.assignee, self.admin)
 
     def test_task_patch_rejects_invalid_field(self):
         self.client.force_authenticate(self.member)
@@ -810,6 +902,40 @@ class ApiPermissionTests(TestCase):
         self.assertEqual(self.task.description, "")
         self.assertEqual(second_task.description, "Original second")
 
+    def test_bulk_update_rejects_unknown_assignee_without_changing_tasks(self):
+        assign_task(task=self.task, assignee=self.member, actor=self.admin)
+        second_task = create_task(
+            project=self.project,
+            title="Second bulk task",
+            description="",
+            priority="medium",
+            due_date=None,
+            assignee=self.owner,
+            created_by=self.admin,
+        )
+        self.client.force_authenticate(self.admin)
+
+        response = self.client.post(
+            "/api/tasks/bulk-update/",
+            {
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "task_slugs": [self.task.slug, second_task.slug],
+                "assignee_id": self.outsider.pk + 1000,
+                "status": "done",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("assignee_id", response.data)
+        self.task.refresh_from_db()
+        second_task.refresh_from_db()
+        self.assertEqual(self.task.assignee, self.member)
+        self.assertEqual(second_task.assignee, self.owner)
+        self.assertEqual(self.task.status, "todo")
+        self.assertEqual(second_task.status, "todo")
+
     def test_bulk_update_api_rejects_unknown_task_slug(self):
         self.client.force_authenticate(self.admin)
 
@@ -826,3 +952,323 @@ class ApiPermissionTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         self.assertIn("task_slugs", response.data)
+
+
+class TaskTagAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(username="api_tag_owner", password="password123")
+        self.admin = User.objects.create_user(username="api_tag_admin", password="password123")
+        self.member = User.objects.create_user(username="api_tag_member", password="password123")
+        self.outsider = User.objects.create_user(
+            username="api_tag_outsider", password="password123"
+        )
+
+        self.workspace = create_workspace(owner=self.owner, name="Tag API WS")
+        Membership.objects.create(
+            workspace=self.workspace, user=self.admin, role=MembershipRole.ADMIN
+        )
+        Membership.objects.create(
+            workspace=self.workspace, user=self.member, role=MembershipRole.MEMBER
+        )
+
+    def test_owner_can_list_and_create_tag(self):
+        self.client.force_authenticate(self.owner)
+        url = f"/api/workspaces/{self.workspace.slug}/tags/"
+
+        post_res = self.client.post(url, {"name": "Security", "color": "#ff0000"}, format="json")
+        self.assertEqual(post_res.status_code, 201)
+        self.assertEqual(post_res.data["name"], "Security")
+        self.assertEqual(post_res.data["slug"], "security")
+        self.assertEqual(post_res.data["color"], "#ff0000")
+
+        get_res = self.client.get(url)
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data["count"], 1)
+        self.assertEqual(len(get_res.data["results"]), 1)
+
+    def test_member_can_list_but_cannot_create_tag(self):
+        create_task_tag(workspace=self.workspace, name="DevOps", actor=self.owner)
+        self.client.force_authenticate(self.member)
+        url = f"/api/workspaces/{self.workspace.slug}/tags/"
+
+        get_res = self.client.get(url)
+        self.assertEqual(get_res.status_code, 200)
+        self.assertEqual(get_res.data["count"], 1)
+        self.assertEqual(len(get_res.data["results"]), 1)
+
+        post_res = self.client.post(url, {"name": "QA", "color": "#123456"}, format="json")
+        self.assertEqual(post_res.status_code, 403)
+
+    def test_tag_detail_update_and_delete(self):
+        tag = create_task_tag(workspace=self.workspace, name="Backend", actor=self.owner)
+        self.client.force_authenticate(self.admin)
+        url = f"/api/workspaces/{self.workspace.slug}/tags/{tag.id}/"
+
+        patch_res = self.client.patch(
+            url, {"name": "Core Backend", "color": "#0000ff"}, format="json"
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["name"], "Core Backend")
+        self.assertEqual(patch_res.data["color"], "#0000ff")
+
+        del_res = self.client.delete(url)
+        self.assertEqual(del_res.status_code, 204)
+        self.assertEqual(TaskTag.objects.filter(id=tag.id).count(), 0)
+
+
+class TaskChecklistAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(username="api_cl_owner", password="password123")
+        self.member = User.objects.create_user(username="api_cl_member", password="password123")
+        self.outsider = User.objects.create_user(
+            username="api_cl_outsider", password="password123"
+        )
+
+        self.workspace = create_workspace(owner=self.owner, name="CL API WS")
+        Membership.objects.create(
+            workspace=self.workspace, user=self.member, role=MembershipRole.MEMBER
+        )
+        self.project = create_project(
+            workspace=self.workspace, name="CL Project", description="", created_by=self.owner
+        )
+        self.task = create_task(
+            project=self.project,
+            title="CL Task",
+            description="",
+            priority="medium",
+            due_date=None,
+            assignee=None,
+            created_by=self.member,
+        )
+
+    def test_checklist_crud_and_toggle(self):
+        self.client.force_authenticate(self.member)
+        ws_slug = self.workspace.slug
+        p_slug = self.project.slug
+        t_slug = self.task.slug
+        base_url = f"/api/workspaces/{ws_slug}/projects/{p_slug}/tasks/{t_slug}/checklist/"
+
+        # Create
+        create_res = self.client.post(base_url, {"text": "Step 1"}, format="json")
+        self.assertEqual(create_res.status_code, 201)
+        item_id = create_res.data["id"]
+        self.assertEqual(create_res.data["text"], "Step 1")
+        self.assertFalse(create_res.data["is_completed"])
+
+        # List
+        list_res = self.client.get(base_url)
+        self.assertEqual(list_res.status_code, 200)
+        self.assertEqual(list_res.data["count"], 1)
+        self.assertEqual(len(list_res.data["results"]), 1)
+
+        # Toggle
+        toggle_res = self.client.post(f"{base_url}{item_id}/toggle/")
+        self.assertEqual(toggle_res.status_code, 200)
+        self.assertTrue(toggle_res.data["is_completed"])
+
+        # Update
+        patch_res = self.client.patch(
+            f"{base_url}{item_id}/", {"text": "Step 1 revised"}, format="json"
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        self.assertEqual(patch_res.data["text"], "Step 1 revised")
+
+        # Delete
+        del_res = self.client.delete(f"{base_url}{item_id}/")
+        self.assertEqual(del_res.status_code, 204)
+        self.assertEqual(TaskChecklistItem.objects.filter(id=item_id).count(), 0)
+
+    def test_checklist_create_with_is_completed(self):
+        self.client.force_authenticate(self.member)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/checklist/"
+        )
+        res = self.client.post(
+            url, {"text": "Step pre-completed", "is_completed": True}, format="json"
+        )
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(res.data["is_completed"])
+
+    def test_checklist_reorder_api(self):
+        item1 = add_checklist_item(task=self.task, text="Item A", actor=self.member)
+        item2 = add_checklist_item(task=self.task, text="Item B", actor=self.member)
+        self.client.force_authenticate(self.member)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/checklist/reorder/"
+        )
+
+        response = self.client.post(url, {"item_ids": [item2.id, item1.id]}, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual([i["id"] for i in response.data], [item2.id, item1.id])
+
+
+class TaskLifecycleAndDeletionAPITests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+        self.owner = User.objects.create_user(username="api_life_owner", password="password123")
+        self.member = User.objects.create_user(username="api_life_member", password="password123")
+        self.other_member = User.objects.create_user(
+            username="api_life_other", password="password123"
+        )
+
+        self.workspace = create_workspace(owner=self.owner, name="Life API WS")
+        Membership.objects.create(
+            workspace=self.workspace, user=self.member, role=MembershipRole.MEMBER
+        )
+        Membership.objects.create(
+            workspace=self.workspace, user=self.other_member, role=MembershipRole.MEMBER
+        )
+        self.project = create_project(
+            workspace=self.workspace, name="Life Project", description="", created_by=self.owner
+        )
+        self.tag = create_task_tag(workspace=self.workspace, name="Frontend", actor=self.owner)
+        self.task = create_task(
+            project=self.project,
+            title="Life Task",
+            description="",
+            priority="medium",
+            due_date=None,
+            assignee=None,
+            created_by=self.member,
+        )
+
+    def test_task_representation_includes_tags_checklist_and_archived(self):
+        self.client.force_authenticate(self.member)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/"
+        )
+
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("tags", res.data)
+        self.assertIn("checklist_items", res.data)
+        self.assertIn("is_archived", res.data)
+        self.assertFalse(res.data["is_archived"])
+
+    def test_archive_and_restore_api(self):
+        self.client.force_authenticate(self.member)
+        ws_slug = self.workspace.slug
+        p_slug = self.project.slug
+        t_slug = self.task.slug
+        archive_url = f"/api/workspaces/{ws_slug}/projects/{p_slug}/tasks/{t_slug}/archive/"
+        restore_url = f"/api/workspaces/{ws_slug}/projects/{p_slug}/tasks/{t_slug}/restore/"
+
+        arc_res = self.client.post(archive_url)
+        self.assertEqual(arc_res.status_code, 200)
+        self.assertTrue(arc_res.data["is_archived"])
+
+        res_res = self.client.post(restore_url)
+        self.assertEqual(res_res.status_code, 200)
+        self.assertFalse(res_res.data["is_archived"])
+
+    def test_task_delete_api(self):
+        task_to_del = create_task(
+            project=self.project,
+            title="Task for API Delete",
+            description="",
+            priority="low",
+            due_date=None,
+            assignee=None,
+            created_by=self.member,
+        )
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{task_to_del.slug}/"
+        )
+
+        # Other member cannot delete
+        self.client.force_authenticate(self.other_member)
+        del_res_other = self.client.delete(url)
+        self.assertEqual(del_res_other.status_code, 403)
+
+        # Creator can delete
+        self.client.force_authenticate(self.member)
+        del_res = self.client.delete(url)
+        self.assertEqual(del_res.status_code, 204)
+        self.assertEqual(Task.objects.filter(id=task_to_del.id).count(), 0)
+
+    def test_create_and_update_task_with_tag_ids(self):
+        self.client.force_authenticate(self.member)
+        url = "/api/tasks/"
+        res = self.client.post(
+            url,
+            {
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "title": "Tagged Task API",
+                "priority": "high",
+                "tag_ids": [self.tag.id],
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        created_slug = res.data["slug"]
+        created_task = Task.objects.get(project=self.project, slug=created_slug)
+        self.assertIn(self.tag, created_task.tags.all())
+
+    def test_task_write_response_prefetches_tag_workspaces(self):
+        tags = [self.tag] + [
+            create_task_tag(workspace=self.workspace, name=f"Extra {i}", actor=self.owner)
+            for i in range(5)
+        ]
+        tag_ids = [tag.pk for tag in tags]
+        context = {"request": SimpleNamespace(user=self.member)}
+        create = TaskSerializer(
+            data={
+                "workspace_slug": self.workspace.slug,
+                "project_slug": self.project.slug,
+                "title": "Prefetch tags",
+                "priority": "high",
+                "tag_ids": tag_ids,
+            },
+            context=context,
+        )
+        self.assertTrue(create.is_valid(), create.errors)
+        created = create.save()
+        update = TaskSerializer(
+            created, data={"tag_ids": tag_ids}, partial=True, context=context
+        )
+        self.assertTrue(update.is_valid(), update.errors)
+        update.save()
+        for serializer in (create, update):
+            with self.subTest(operation=serializer):
+                with CaptureQueriesContext(connection) as queries:
+                    serialized = serializer.data
+                self.assertEqual({tag["id"] for tag in serialized["tags"]}, set(tag_ids))
+                self.assertEqual(
+                    {tag["workspace"] for tag in serialized["tags"]}, {self.workspace.slug}
+                )
+                self.assertFalse(any(
+                    'FROM "workspaces_workspace"' in query["sql"]
+                    for query in queries.captured_queries
+                ), queries.captured_queries)
+
+    def test_task_patch_atomic_rollback_on_invalid_tag_ids(self):
+        self.client.force_authenticate(self.member)
+        url = (
+            f"/api/workspaces/{self.workspace.slug}/projects/{self.project.slug}/"
+            f"tasks/{self.task.slug}/"
+        )
+        original_title = self.task.title
+        original_desc = self.task.description
+
+        response = self.client.patch(
+            url,
+            {
+                "title": "Should Not Persist",
+                "description": "Neither should this",
+                "tag_ids": [999999],
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("detail", response.data)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.title, original_title)
+        self.assertEqual(self.task.description, original_desc)
+

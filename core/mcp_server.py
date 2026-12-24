@@ -26,6 +26,8 @@ from core.agent import (  # noqa: E402
     list_projects_for_agent,
     list_tasks_for_agent,
     list_workspaces_for_agent,
+    project_payload,
+    task_payload,
     update_task_for_agent,
 )
 from core.exceptions import DomainError  # noqa: E402
@@ -34,7 +36,9 @@ server = FastMCP(
     name="TTM Agent Tools",
     instructions=(
         "Use these tools to manage Team Task Manager workspaces, projects, and tasks "
-        "through Django domain services instead of browser clicks or raw API calls."
+        "through Django domain services instead of browser clicks or raw API calls. "
+        "Writes require stable id:<pk> references returned by list tools or preview; "
+        "never substitute names or slugs."
     ),
 )
 
@@ -61,6 +65,17 @@ async def run_agent_sync(callable_obj, /, **kwargs):
         raise _domain_error(exc) from exc
 
 
+def _mcp_task_result(*, action, **kwargs) -> dict:
+    # Serialize related objects on the synchronous Django thread. Domain
+    # services may return a freshly locked instance with lazy FK attributes.
+    task = action(**kwargs)
+    return {
+        **task_payload(task),
+        "priority": task.priority,
+        "assignee": task.assignee.username if task.assignee else None,
+    }
+
+
 @server.tool(
     name="ttm_get_context",
     description=(
@@ -77,7 +92,7 @@ def ttm_get_context() -> dict:
 
 @server.tool(
     name="ttm_list_workspaces",
-    description="List workspaces the actor can access.",
+    description="List accessible workspaces, including stable refs for subsequent writes.",
 )
 async def ttm_list_workspaces(actor_ref: str | None = None) -> list[dict]:
     return await run_agent_sync(
@@ -88,7 +103,7 @@ async def ttm_list_workspaces(actor_ref: str | None = None) -> list[dict]:
 
 @server.tool(
     name="ttm_list_projects",
-    description="List projects in a workspace the actor can access.",
+    description="List projects and stable refs in an accessible workspace.",
 )
 async def ttm_list_projects(workspace_ref: str, actor_ref: str | None = None) -> list[dict]:
     return await run_agent_sync(
@@ -112,7 +127,7 @@ async def ttm_list_members(workspace_ref: str, actor_ref: str | None = None) -> 
 
 @server.tool(
     name="ttm_list_tasks",
-    description="List tasks in a project, including assignee, status, and priority.",
+    description="List tasks and stable refs in a project, with assignee, status, and priority.",
 )
 async def ttm_list_tasks(
     workspace_ref: str,
@@ -129,7 +144,7 @@ async def ttm_list_tasks(
 
 @server.tool(
     name="ttm_create_project",
-    description="Create a project inside a workspace using the project's Django services.",
+    description="Create a project using the exact workspace id:<pk> ref from discovery.",
 )
 async def ttm_create_project(
     workspace_ref: str,
@@ -144,18 +159,14 @@ async def ttm_create_project(
         name=name,
         description=description,
     )
-    return {
-        "workspace": project.workspace.slug,
-        "project": project.slug,
-        "name": project.name,
-    }
+    return project_payload(project)
 
 
 @server.tool(
     name="ttm_create_task",
     description=(
-        "Create a task in a project. Use list_members first when you need a "
-        "valid assignee."
+        "Create a task using exact workspace and project id:<pk> refs from discovery. "
+        "Use the exact assignee id:<pk> ref from list_members when needed."
     ),
 )
 async def ttm_create_task(
@@ -169,8 +180,9 @@ async def ttm_create_task(
     status: str | None = None,
     actor_ref: str | None = None,
 ) -> dict:
-    task = await run_agent_sync(
-        create_task_for_agent,
+    return await run_agent_sync(
+        _mcp_task_result,
+        action=create_task_for_agent,
         actor_ref=resolve_actor_ref(actor_ref),
         workspace_ref=workspace_ref,
         project_ref=project_ref,
@@ -181,22 +193,13 @@ async def ttm_create_task(
         assignee_ref=assignee_ref,
         status=status,
     )
-    return {
-        "workspace": task.project.workspace.slug,
-        "project": task.project.slug,
-        "task": task.slug,
-        "title": task.title,
-        "status": task.status,
-        "priority": task.priority,
-        "assignee": task.assignee.username if task.assignee else None,
-    }
 
 
 @server.tool(
     name="ttm_update_task",
     description=(
-        "Update an existing task by slug or title. Use assignee_ref='' to "
-        "clear the assignee."
+        "Update an existing task using exact workspace, project, and task id:<pk> refs. "
+        "Use an exact assignee id:<pk> ref or assignee_ref='' to clear."
     ),
 )
 async def ttm_update_task(
@@ -211,8 +214,9 @@ async def ttm_update_task(
     status: str | None = None,
     actor_ref: str | None = None,
 ) -> dict:
-    task = await run_agent_sync(
-        update_task_for_agent,
+    return await run_agent_sync(
+        _mcp_task_result,
+        action=update_task_for_agent,
         actor_ref=resolve_actor_ref(actor_ref),
         workspace_ref=workspace_ref,
         project_ref=project_ref,
@@ -224,20 +228,11 @@ async def ttm_update_task(
         assignee_ref=assignee_ref,
         status=status,
     )
-    return {
-        "workspace": task.project.workspace.slug,
-        "project": task.project.slug,
-        "task": task.slug,
-        "title": task.title,
-        "status": task.status,
-        "priority": task.priority,
-        "assignee": task.assignee.username if task.assignee else None,
-    }
 
 
 @server.tool(
     name="ttm_close_task",
-    description="Mark a task as done.",
+    description="Mark a task as done using exact workspace, project, and task id:<pk> refs.",
 )
 async def ttm_close_task(
     workspace_ref: str,
@@ -252,20 +247,16 @@ async def ttm_close_task(
         project_ref=project_ref,
         task_ref=task_ref,
     )
-    return {
-        "workspace": task.project.workspace.slug,
-        "project": task.project.slug,
-        "task": task.slug,
-        "title": task.title,
-        "status": task.status,
-    }
+    return task_payload(task)
 
 
 @server.tool(
     name="ttm_apply_request",
     description=(
         "Apply a structured, batch, markdown, or bilingual request directly "
-        "through the TTM agent layer."
+        "through the TTM agent layer. Use preview=True for name discovery "
+        "(task: title:<exact title> or task: slug:<slug> to disambiguate); "
+        "writes require exact id:<pk> refs."
     ),
 )
 async def ttm_apply_request(
@@ -283,7 +274,11 @@ async def ttm_apply_request(
 
 @server.tool(
     name="ttm_apply_file",
-    description="Apply a local brief file through the TTM agent layer.",
+    description=(
+        "Apply a local brief file. Preview resolves names, optionally with "
+        "task: title:<exact title>; "
+        "writes require exact id:<pk> refs."
+    ),
 )
 async def ttm_apply_file(
     file_path: str,

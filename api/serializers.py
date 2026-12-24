@@ -1,4 +1,4 @@
-from django.contrib.auth import get_user_model
+from django.db.models import prefetch_related_objects
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
@@ -9,9 +9,25 @@ from core.exceptions import DomainError
 from projects.models import Project
 from projects.selectors import get_workspace_project_by_slug
 from projects.services import archive_project, create_project, unarchive_project
-from tasks.models import Task
-from tasks.selectors import get_project_task_by_slug
-from tasks.services import UNSET, bulk_update_tasks, create_task, update_task
+from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag
+from tasks.selectors import (
+    get_project_task_by_slug,
+    get_project_task_candidates,
+    get_workspace_tags,
+)
+from tasks.services import (
+    UNSET,
+    add_checklist_item,
+    archive_task,
+    bulk_update_tasks,
+    create_task,
+    create_task_tag,
+    reorder_checklist_items,
+    restore_task,
+    update_checklist_item,
+    update_task,
+    update_task_tag,
+)
 from workspaces.models import Invitation, Membership, Workspace
 from workspaces.selectors import (
     get_invitation_by_token,
@@ -27,7 +43,15 @@ from workspaces.services import (
     transfer_workspace_ownership,
 )
 
-User = get_user_model()
+
+def _resolve_task_assignee(*, project: Project, assignee_id):
+    if assignee_id is UNSET or assignee_id is None:
+        return assignee_id
+
+    assignee = get_project_task_candidates(project=project).filter(pk=assignee_id).first()
+    if assignee is None:
+        raise serializers.ValidationError({"assignee_id": "Select a member of this workspace."})
+    return assignee
 
 
 class WorkspaceSerializer(serializers.ModelSerializer):
@@ -83,13 +107,130 @@ class ProjectSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
 
+class TaskTagSerializer(serializers.ModelSerializer):
+    workspace = serializers.CharField(source="workspace.slug", read_only=True)
+
+    class Meta:
+        model = TaskTag
+        fields = ("id", "name", "slug", "color", "workspace", "created_at")
+        read_only_fields = ("id", "slug", "workspace", "created_at")
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        workspace = self.context["workspace"]
+        try:
+            return create_task_tag(
+                workspace=workspace,
+                name=validated_data["name"],
+                color=validated_data.get("color", "#6c757d"),
+                actor=request.user,
+            )
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+    def update(self, instance, validated_data):
+        request = self.context["request"]
+        try:
+            return update_task_tag(
+                tag=instance,
+                actor=request.user,
+                name=validated_data.get("name", UNSET),
+                color=validated_data.get("color", UNSET),
+            )
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+
+class TaskChecklistItemSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = TaskChecklistItem
+        fields = ("id", "text", "is_completed", "position", "created_at", "updated_at")
+        read_only_fields = ("id", "position", "created_at", "updated_at")
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        task = self.context["task"]
+        try:
+            return add_checklist_item(
+                task=task,
+                text=validated_data["text"],
+                is_completed=validated_data.get("is_completed", False),
+                actor=request.user,
+            )
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+    def update(self, instance, validated_data):
+        request = self.context["request"]
+        try:
+            return update_checklist_item(
+                item=instance,
+                actor=request.user,
+                text=validated_data.get("text", UNSET),
+                is_completed=validated_data.get("is_completed", UNSET),
+            )
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+
+class TaskChecklistReorderSerializer(serializers.Serializer):
+    item_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        allow_empty=False,
+    )
+
+    def save(self, **kwargs):
+        request = self.context["request"]
+        task = self.context["task"]
+        try:
+            return reorder_checklist_items(
+                task=task,
+                item_ids=self.validated_data["item_ids"],
+                actor=request.user,
+            )
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+
+class TaskArchiveSerializer(serializers.Serializer):
+    slug = serializers.CharField(read_only=True)
+    is_archived = serializers.BooleanField(read_only=True)
+
+    def create(self, validated_data):
+        request = self.context["request"]
+        task = self.context["task"]
+        action = self.context["action"]
+        try:
+            if action == "archive":
+                return archive_task(task=task, actor=request.user)
+            return restore_task(task=task, actor=request.user)
+        except DomainError as exc:
+            raise serializers.ValidationError({"detail": str(exc)}) from exc
+
+    def to_representation(self, instance):
+        return {
+            "slug": instance.slug,
+            "is_archived": instance.is_archived,
+        }
+
+
 class TaskSerializer(serializers.ModelSerializer):
     workspace_slug = serializers.SlugField(write_only=True, required=False)
     project_slug = serializers.SlugField(write_only=True, required=False)
     project = serializers.CharField(source="project.slug", read_only=True)
     created_by = serializers.CharField(source="created_by.username", read_only=True)
     assignee = serializers.CharField(source="assignee.username", read_only=True)
-    assignee_id = serializers.IntegerField(write_only=True, required=False, allow_null=True)
+    assignee_id = serializers.IntegerField(
+        write_only=True, required=False, allow_null=True, min_value=1
+    )
+    tags = TaskTagSerializer(many=True, read_only=True)
+    tag_ids = serializers.ListField(
+        child=serializers.IntegerField(),
+        write_only=True,
+        required=False,
+    )
+    checklist_items = TaskChecklistItemSerializer(many=True, read_only=True)
+    is_archived = serializers.BooleanField(read_only=True)
 
     class Meta:
         model = Task
@@ -106,17 +247,37 @@ class TaskSerializer(serializers.ModelSerializer):
             "assignee",
             "assignee_id",
             "due_date",
+            "is_archived",
+            "tags",
+            "tag_ids",
+            "checklist_items",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("slug", "project", "created_by", "assignee", "created_at", "updated_at")
+        read_only_fields = (
+            "slug",
+            "project",
+            "created_by",
+            "assignee",
+            "is_archived",
+            "created_at",
+            "updated_at",
+        )
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
         if self.instance is None:
             return attrs
 
-        allowed_fields = {"title", "description", "priority", "due_date", "status", "assignee_id"}
+        allowed_fields = {
+            "title",
+            "description",
+            "priority",
+            "due_date",
+            "status",
+            "assignee_id",
+            "tag_ids",
+        }
         invalid_fields = set(self.initial_data) - allowed_fields
         if invalid_fields:
             raise serializers.ValidationError(
@@ -135,6 +296,7 @@ class TaskSerializer(serializers.ModelSerializer):
                 {"detail": "Both workspace_slug and project_slug are required."}
             )
         assignee_id = validated_data.pop("assignee_id", None)
+        tag_ids = validated_data.pop("tag_ids", None)
         request = self.context["request"]
         try:
             project = get_workspace_project_by_slug(
@@ -142,8 +304,13 @@ class TaskSerializer(serializers.ModelSerializer):
                 project_slug=project_slug,
                 user=request.user,
             )
-            assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
-            return create_task(
+            assignee = _resolve_task_assignee(project=project, assignee_id=assignee_id)
+            tags = None
+            if tag_ids:
+                tags = list(get_workspace_tags(workspace=project.workspace).filter(id__in=tag_ids))
+                if len(tags) != len(tag_ids):
+                    raise DomainError("One or more tag IDs are invalid for this workspace.")
+            task = create_task(
                 project=project,
                 created_by=request.user,
                 assignee=assignee,
@@ -151,18 +318,28 @@ class TaskSerializer(serializers.ModelSerializer):
                 description=validated_data.get("description", ""),
                 priority=validated_data["priority"],
                 due_date=validated_data.get("due_date"),
+                tags=tags,
+                status=validated_data.get("status", TaskStatus.TODO),
             )
+            prefetch_related_objects([task], "tags__workspace")
+            return task
         except (Project.DoesNotExist, DomainError) as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
     def update(self, instance, validated_data):
         request = self.context["request"]
         assignee_id = validated_data.pop("assignee_id", UNSET)
+        tag_ids = validated_data.pop("tag_ids", UNSET)
         try:
-            assignee = UNSET
-            if assignee_id is not UNSET:
-                assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
-            return update_task(
+            assignee = _resolve_task_assignee(project=instance.project, assignee_id=assignee_id)
+            tags = UNSET
+            if tag_ids is not UNSET:
+                tags = list(
+                    get_workspace_tags(workspace=instance.project.workspace).filter(id__in=tag_ids)
+                )
+                if len(tags) != len(tag_ids):
+                    raise DomainError("One or more tag IDs are invalid for this workspace.")
+            task = update_task(
                 task=instance,
                 actor=request.user,
                 title=validated_data.get("title", UNSET),
@@ -171,7 +348,10 @@ class TaskSerializer(serializers.ModelSerializer):
                 due_date=validated_data.get("due_date", UNSET),
                 assignee=assignee,
                 status=validated_data.get("status", UNSET),
+                tags=tags,
             )
+            prefetch_related_objects([task], "tags__workspace")
+            return task
         except DomainError as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
@@ -192,7 +372,7 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
         required=False,
     )
     due_date = serializers.DateField(required=False, allow_null=True)
-    assignee_id = serializers.IntegerField(required=False, allow_null=True)
+    assignee_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
     updated_count = serializers.IntegerField(read_only=True)
     tasks = TaskSerializer(many=True, read_only=True)
 
@@ -233,9 +413,7 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
                 {"task_slugs": [f"Unknown task slugs: {', '.join(missing_slugs)}"]}
             )
 
-        assignee = UNSET
-        if assignee_id is not UNSET:
-            assignee = User.objects.filter(id=assignee_id).first() if assignee_id else None
+        assignee = _resolve_task_assignee(project=project, assignee_id=assignee_id)
 
         try:
             updated_tasks = bulk_update_tasks(
@@ -251,6 +429,11 @@ class TaskBulkUpdateSerializer(serializers.Serializer):
         except DomainError as exc:
             raise serializers.ValidationError({"detail": str(exc)}) from exc
 
+        # Services return fresh locked rows, not the eagerly loaded input objects.
+        # Batch-load the relationships consumed by TaskSerializer on those rows.
+        prefetch_related_objects(
+            updated_tasks, "project", "created_by", "assignee", "tags__workspace", "checklist_items"
+        )
         return {
             "updated_count": len(updated_tasks),
             "tasks": updated_tasks,

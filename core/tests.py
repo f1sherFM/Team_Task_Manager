@@ -6,10 +6,13 @@ from pathlib import Path
 from unittest.mock import patch
 
 from asgiref.sync import async_to_sync
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
 from django.test import SimpleTestCase, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from core.agent import (
     close_task_for_agent,
@@ -22,6 +25,7 @@ from core.agent import (
     list_members_for_agent,
     parse_markdown_brief,
     preview_agent_request,
+    stable_ref,
     update_task_for_agent,
 )
 from core.health import get_readiness_status
@@ -57,7 +61,12 @@ class HealthEndpointTests(TestCase):
         self.assertEqual(response.json()["checks"]["database"]["status"], "ok")
         self.assertEqual(response.json()["checks"]["migrations"]["status"], "ok")
 
-    def test_ecosystem_summary_returns_task_metrics_and_recent_items(self):
+    def test_ecosystem_summary_requires_authentication(self):
+        response = self.client.get("/ecosystem/summary/")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response.url)
+
+    def test_ecosystem_summary_returns_scoped_task_metrics_and_recent_items(self):
         User = get_user_model()
         owner = User.objects.create_user(username="summary-owner")
         workspace = create_workspace(owner=owner, name="Summary Workspace")
@@ -69,13 +78,34 @@ class HealthEndpointTests(TestCase):
         )
         create_task_for_agent(
             actor_ref="summary-owner",
-            workspace_ref=workspace.slug,
-            project_ref=project.slug,
+            workspace_ref=stable_ref(workspace),
+            project_ref=stable_ref(project),
             title="Open summary task",
             priority=TaskPriority.HIGH,
         )
 
-        response = self.client.get("/ecosystem/summary/")
+        other_user = User.objects.create_user(username="other-user")
+        other_ws = create_workspace(owner=other_user, name="Other Workspace")
+        other_proj = create_project(
+            workspace=other_ws,
+            name="Other Project",
+            description="",
+            created_by=other_user,
+        )
+        create_task_for_agent(
+            actor_ref="other-user",
+            workspace_ref=stable_ref(other_ws),
+            project_ref=stable_ref(other_proj),
+            title="Other task",
+            priority=TaskPriority.HIGH,
+        )
+
+        self.client.force_login(owner)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get("/ecosystem/summary/")
+        for query in queries:
+            self.assertNotIn('"tasks_taskchecklistitem"', query["sql"])
+            self.assertNotIn('"tasks_task_tags"', query["sql"])
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
@@ -84,6 +114,7 @@ class HealthEndpointTests(TestCase):
         self.assertIn({"label": "Workspaces", "value": 1}, payload["metrics"])
         self.assertIn({"label": "Open tasks", "value": 1}, payload["metrics"])
         self.assertIn({"label": "High priority", "value": 1}, payload["metrics"])
+        self.assertEqual(len(payload["recent_items"]), 1)
         self.assertEqual(payload["recent_items"][0]["label"], "Open summary task")
 
 
@@ -147,7 +178,7 @@ class AgentAutomationTests(TestCase):
     def test_create_project_for_agent_uses_domain_services(self):
         project = create_project_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
+            workspace_ref=stable_ref(self.workspace),
             name="API Expansion",
             description="Add new internal tooling",
         )
@@ -155,15 +186,15 @@ class AgentAutomationTests(TestCase):
         self.assertEqual(project.workspace, self.workspace)
         self.assertEqual(project.created_by, self.owner)
 
-    def test_create_task_for_agent_supports_name_resolution(self):
+    def test_create_task_for_agent_supports_stable_id_resolution(self):
         task = create_task_for_agent(
             actor_ref="owner@example.com",
-            workspace_ref="Engineering",
-            project_ref="Backend Platform",
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Ship agent CLI",
             description="Create commands for Codex",
             priority=TaskPriority.HIGH,
-            assignee_ref="member",
+            assignee_ref=stable_ref(self.member),
             due_date="2026-06-08",
         )
 
@@ -177,12 +208,12 @@ class AgentAutomationTests(TestCase):
             actor_ref="owner",
             request_text=(
                 "action: create_task\n"
-                "workspace: Engineering\n"
-                "project: Backend Platform\n"
+                f"workspace: {stable_ref(self.workspace)}\n"
+                f"project: {stable_ref(self.project)}\n"
                 "title: Add audit export\n"
                 "description: Build an export command for activity logs\n"
                 "priority: medium\n"
-                "assignee: member\n"
+                f"assignee: {stable_ref(self.member)}\n"
             ),
         )
 
@@ -195,12 +226,12 @@ class AgentAutomationTests(TestCase):
             actor_ref="owner",
             request_text=(
                 "действие: создать задачу\n"
-                "воркспейс: Engineering\n"
-                "проект: Backend Platform\n"
+                f"воркспейс: {stable_ref(self.workspace)}\n"
+                f"проект: {stable_ref(self.project)}\n"
                 "название: Добавить русскоязычный парсер\n"
                 "описание: Проверить русские алиасы\n"
                 "приоритет: высокий\n"
-                "исполнитель: member\n"
+                f"исполнитель: {stable_ref(self.member)}\n"
                 "статус: в работе\n"
             ),
         )
@@ -223,7 +254,7 @@ class AgentAutomationTests(TestCase):
     def test_list_members_for_agent_returns_workspace_members(self):
         payload = list_members_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
+            workspace_ref=stable_ref(self.workspace),
         )
 
         self.assertEqual(payload[0]["username"], "member")
@@ -233,7 +264,7 @@ class AgentAutomationTests(TestCase):
         call_command(
             "agent_list_members",
             actor="owner",
-            workspace=self.workspace.slug,
+            workspace=stable_ref(self.workspace),
             stdout=self.stdout,
         )
 
@@ -245,8 +276,8 @@ class AgentAutomationTests(TestCase):
         call_command(
             "agent_create_task",
             actor="owner",
-            workspace=self.workspace.slug,
-            project=self.project.slug,
+            workspace=stable_ref(self.workspace),
+            project=stable_ref(self.project),
             title="Document CLI flow",
             description="Write down the agent workflow",
             priority="medium",
@@ -260,16 +291,16 @@ class AgentAutomationTests(TestCase):
     def test_update_task_for_agent_updates_existing_task(self):
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Refine import flow",
         )
 
         updated_task = update_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
-            task_ref=task.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
+            task_ref=stable_ref(task),
             description="Updated by agent",
             status=TaskStatus.IN_PROGRESS,
         )
@@ -280,16 +311,16 @@ class AgentAutomationTests(TestCase):
     def test_close_task_for_agent_marks_task_done(self):
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Close me",
         )
 
         closed_task = close_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
-            task_ref=task.title,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
+            task_ref=stable_ref(task),
         )
 
         self.assertEqual(closed_task.status, TaskStatus.DONE)
@@ -324,12 +355,12 @@ class AgentAutomationTests(TestCase):
             actor_ref="owner",
             request_text=(
                 "action: create_project\n"
-                "workspace: Engineering\n"
+                f"workspace: {stable_ref(self.workspace)}\n"
                 "name: Agent Extensions\n"
                 "---\n"
                 "action: create_task\n"
-                "workspace: Engineering\n"
-                "project: Backend Platform\n"
+                f"workspace: {stable_ref(self.workspace)}\n"
+                f"project: {stable_ref(self.project)}\n"
                 "title: Add batch automation support\n"
             ),
         )
@@ -348,7 +379,7 @@ class AgentAutomationTests(TestCase):
                 "---\n"
                 "action: create_task\n"
                 "workspace: Engineering\n"
-                "project: Preview Project\n"
+                "project: new:1\n"
                 "title: Preview task against future project\n"
             ),
             preview=True,
@@ -378,8 +409,8 @@ class AgentAutomationTests(TestCase):
     def test_execute_agent_file_request_reads_and_applies_file(self):
         self.test_request_file.write_text(
             "action: create_task\n"
-            "workspace: Engineering\n"
-            "project: Backend Platform\n"
+            f"workspace: {stable_ref(self.workspace)}\n"
+            f"project: {stable_ref(self.project)}\n"
             "title: Import task from file\n",
             encoding="utf-8",
         )
@@ -466,11 +497,11 @@ class AgentAutomationTests(TestCase):
         payload = execute_agent_batch_request(
             actor_ref="owner",
             request_text=(
-                "Workspace: Engineering\n"
-                "Project: Backend Platform\n"
+                f"Workspace: {stable_ref(self.workspace)}\n"
+                f"Project: {stable_ref(self.project)}\n"
                 "- [ ] Ship markdown parser\n"
                 "  priority: high\n"
-                "  assignee: member\n"
+                f"  assignee: {stable_ref(self.member)}\n"
             ),
         )
 
@@ -501,8 +532,8 @@ class AgentAutomationTests(TestCase):
     def test_execute_agent_request_supports_update_task(self):
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Agent update target",
         )
 
@@ -510,9 +541,9 @@ class AgentAutomationTests(TestCase):
             actor_ref="owner",
             request_text=(
                 "action: update_task\n"
-                f"workspace: {self.workspace.slug}\n"
-                f"project: {self.project.slug}\n"
-                f"task: {task.slug}\n"
+                f"workspace: {stable_ref(self.workspace)}\n"
+                f"project: {stable_ref(self.project)}\n"
+                f"task: {stable_ref(task)}\n"
                 "status: done\n"
                 "description: Completed through agent automation\n"
             ),
@@ -524,19 +555,19 @@ class AgentAutomationTests(TestCase):
     def test_execute_agent_batch_request_supports_markdown_update_flow(self):
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Ship markdown parser",
         )
 
         payload = execute_agent_batch_request(
             actor_ref="owner",
             request_text=(
-                "Workspace: Engineering\n"
-                "Project: Backend Platform\n"
+                f"Workspace: {stable_ref(self.workspace)}\n"
+                f"Project: {stable_ref(self.project)}\n"
                 "Task Action: update_task\n"
                 "- [x] Ship markdown parser\n"
-                "  task: Ship markdown parser\n"
+                f"  task: {stable_ref(task)}\n"
             ),
         )
 
@@ -547,17 +578,17 @@ class AgentAutomationTests(TestCase):
     def test_agent_update_task_command_updates_task(self):
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="CLI update target",
         )
 
         call_command(
             "agent_update_task",
             actor="owner",
-            workspace=self.workspace.slug,
-            project=self.project.slug,
-            task=task.slug,
+            workspace=stable_ref(self.workspace),
+            project=stable_ref(self.project),
+            task=stable_ref(task),
             status="done",
             stdout=self.stdout,
         )
@@ -613,7 +644,7 @@ class AgentMCPServerTests(TestCase):
         payload = ttm_get_context()
 
         self.assertEqual(payload["default_actor"], "owner")
-        self.assertTrue(payload["repo_root"].endswith("Team_Task_Manager"))
+        self.assertEqual(Path(payload["repo_root"]), settings.BASE_DIR)
 
     @patch.dict("os.environ", {"TTM_AGENT_DEFAULT_ACTOR": "owner"}, clear=False)
     def test_ttm_list_workspaces_uses_default_actor(self):
@@ -631,10 +662,10 @@ class AgentMCPServerTests(TestCase):
     @patch.dict("os.environ", {"TTM_AGENT_DEFAULT_ACTOR": "owner"}, clear=False)
     def test_ttm_create_task_returns_serialized_task_payload(self):
         payload = async_to_sync(ttm_create_task)(
-            workspace_ref="Engineering",
-            project_ref="Backend Platform",
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title="Create from MCP",
-            assignee_ref="member",
+            assignee_ref=stable_ref(self.member),
             priority=TaskPriority.HIGH,
         )
 
@@ -799,8 +830,8 @@ class SeedAndIntegrityTests(TestCase):
         )
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=workspace.slug,
-            project_ref=project.slug,
+            workspace_ref=stable_ref(workspace),
+            project_ref=stable_ref(project),
             title="Integrity target",
         )
         task.created_by = outsider
@@ -825,8 +856,8 @@ class SeedAndIntegrityTests(TestCase):
         )
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=workspace.slug,
-            project_ref=project.slug,
+            workspace_ref=stable_ref(workspace),
+            project_ref=stable_ref(project),
             title="Integrity target",
         )
         comment = task.comments.create(author=outsider, text="outsider comment")
@@ -894,8 +925,8 @@ class SeedAndIntegrityTests(TestCase):
         )
         task = create_task_for_agent(
             actor_ref="owner",
-            workspace_ref=workspace.slug,
-            project_ref=project.slug,
+            workspace_ref=stable_ref(workspace),
+            project_ref=stable_ref(project),
             title="Integrity target",
         )
         task.comments.create(author=owner, text="should be blank", is_deleted=True)

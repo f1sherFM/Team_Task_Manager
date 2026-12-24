@@ -5,10 +5,12 @@ from comments.models import Comment
 from core.exceptions import DomainError
 from core.permissions import can_create_comment, can_delete_comment
 from tasks.models import Task
+from tasks.services import lock_task_for_write
 
 
 @transaction.atomic
 def add_comment(*, task: Task, author, text: str) -> Comment:
+    task = lock_task_for_write(task=task)
     if task.project.is_archived:
         raise DomainError("Comments cannot be changed in archived projects.")
 
@@ -29,6 +31,12 @@ def add_comment(*, task: Task, author, text: str) -> Comment:
 
 @transaction.atomic
 def soft_delete_comment(*, comment: Comment, actor) -> Comment:
+    task = lock_task_for_write(task=comment.task)
+    try:
+        comment = Comment.objects.select_for_update().get(pk=comment.pk, task=task)
+    except Comment.DoesNotExist as exc:
+        raise DomainError("Comment no longer exists.") from exc
+    comment.task = task
     if comment.task.project.is_archived:
         raise DomainError("Comments cannot be changed in archived projects.")
 

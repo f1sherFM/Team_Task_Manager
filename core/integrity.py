@@ -1,6 +1,7 @@
 from comments.models import Comment
 from projects.models import Project
-from tasks.models import Task
+from tasks.models import Task, TaskChecklistItem, TaskUrlReservation
+from tasks.url_identity import task_url_digest
 from workspaces.models import Invitation, Membership, MembershipRole, Workspace
 
 
@@ -10,9 +11,12 @@ def run_integrity_checks() -> list[str]:
     issues.extend(check_invitation_integrity())
     issues.extend(check_project_creator_integrity())
     issues.extend(check_task_creator_integrity())
+    issues.extend(check_task_url_reservation_integrity())
     issues.extend(check_task_assignment_integrity())
     issues.extend(check_comment_author_integrity())
     issues.extend(check_deleted_comment_integrity())
+    issues.extend(check_task_tag_workspace_integrity())
+    issues.extend(check_checklist_item_integrity())
     return issues
 
 
@@ -154,4 +158,54 @@ def check_deleted_comment_integrity() -> list[str]:
     issues: list[str] = []
     for comment in Comment.objects.filter(is_deleted=True).exclude(text=""):
         issues.append(f"Deleted comment {comment.id} still has stored text.")
+    return issues
+
+
+def check_task_tag_workspace_integrity() -> list[str]:
+    issues: list[str] = []
+    tasks = Task.objects.prefetch_related("tags").select_related("project__workspace")
+    for task in tasks:
+        task_workspace_id = task.project.workspace_id
+        for tag in task.tags.all():
+            if tag.workspace_id != task_workspace_id:
+                issues.append(
+                    f"Task {task.slug} in workspace {task.project.workspace.slug} "
+                    f"has tag {tag.slug} from workspace ID {tag.workspace_id}."
+                )
+    return issues
+
+
+def check_checklist_item_integrity() -> list[str]:
+    issues: list[str] = []
+    items = TaskChecklistItem.objects.all()
+    for item in items:
+        if not item.text or not item.text.strip():
+            issues.append(f"Checklist item {item.id} has empty text.")
+    return issues
+
+
+def check_task_url_reservation_integrity() -> list[str]:
+    """Detect legacy/out-of-band writes that bypassed the durable URL registry."""
+    issues: list[str] = []
+    batch: dict[str, int] = {}
+
+    def check_batch():
+        reserved = set(
+            TaskUrlReservation.objects.filter(url_digest__in=batch).values_list(
+                "url_digest", flat=True
+            )
+        )
+        for digest, task_id in batch.items():
+            if digest not in reserved:
+                issues.append(f"Task {task_id} has no reserved URL identity.")
+        batch.clear()
+
+    for task in Task.objects.select_related("project__workspace").order_by("pk").iterator(
+        chunk_size=1000
+    ):
+        batch[task_url_digest(project=task.project, slug=task.slug)] = task.pk
+        if len(batch) == 1000:
+            check_batch()
+    if batch:
+        check_batch()
     return issues

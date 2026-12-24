@@ -78,6 +78,10 @@ def is_project_writable(project) -> bool:
     return not project.is_archived
 
 
+def is_task_writable(task) -> bool:
+    return is_project_writable(task.project) and not getattr(task, "is_archived", False)
+
+
 def can_create_task(*, project, user) -> bool:
     return can_view_project(project=project, user=user) and is_project_writable(project)
 
@@ -87,35 +91,111 @@ def can_view_task(*, task, user) -> bool:
 
 
 def can_update_task(*, task, user) -> bool:
-    return can_view_task(task=task, user=user) and is_project_writable(task.project)
+    return can_view_task(task=task, user=user) and is_task_writable(task)
 
 
 def can_assign_task(*, task, user) -> bool:
-    return can_manage_workspace(
-        workspace=task.project.workspace,
-        user=user,
-    ) and is_project_writable(task.project)
+    return can_manage_workspace(workspace=task.project.workspace, user=user) and is_task_writable(
+        task
+    )
 
 
 def can_change_task_status(*, task, user) -> bool:
-    if not is_project_writable(task.project):
+    if not is_task_writable(task):
+        return False
+    membership = get_workspace_membership(workspace=task.project.workspace, user=user)
+    return can_change_task_status_for_membership(task=task, user=user, membership=membership)
+
+
+def can_change_task_status_for_membership(*, task, user, membership) -> bool:
+    """Use a membership already fetched for this user and workspace (read paths only)."""
+    from workspaces.models import MembershipRole
+
+    if (
+        not is_task_writable(task)
+        or not is_authenticated(user)
+        or membership is None
+        or membership.workspace_id != task.project.workspace_id
+        or membership.user_id != user.id
+    ):
+        return False
+
+    if has_membership_role(membership, MembershipRole.OWNER, MembershipRole.ADMIN):
+        return True
+
+    return getattr(task, "assignee_id", None) == user.id
+
+
+def can_delete_task(*, task, user) -> bool:
+    if not is_project_writable(task.project) or not can_view_task(task=task, user=user):
         return False
 
     if can_manage_workspace(workspace=task.project.workspace, user=user):
         return True
 
-    return getattr(task.assignee, "id", None) == getattr(user, "id", None)
+    user_id = getattr(user, "id", None)
+    if user_id is None:
+        return False
+
+    created_by_id = getattr(task, "created_by_id", None)
+    if created_by_id is None or created_by_id != user_id:
+        return False
+
+    # A task's hard deletion is also a physical deletion of its discussion.
+    # The task creator may delete their own comments, but cannot bypass another
+    # author's comment permission (including retained soft-deleted comments).
+    return not task.comments.exclude(author_id=user_id).exists()
+
+
+def can_archive_task(*, task, user) -> bool:
+    if not is_project_writable(task.project) or not can_view_task(task=task, user=user):
+        return False
+
+    if can_manage_workspace(workspace=task.project.workspace, user=user):
+        return True
+
+    user_id = getattr(user, "id", None)
+    if user_id is None:
+        return False
+
+    created_by_id = getattr(task, "created_by_id", None)
+    if created_by_id is not None and created_by_id == user_id:
+        return True
+
+    assignee_id = getattr(task, "assignee_id", None)
+    return assignee_id is not None and assignee_id == user_id
+
+
+def can_restore_task(*, task, user) -> bool:
+    return can_archive_task(task=task, user=user)
+
+
+def can_view_tags(*, workspace, user) -> bool:
+    return can_view_workspace(workspace=workspace, user=user)
+
+
+def can_manage_tags(*, workspace, user) -> bool:
+    return can_manage_workspace(workspace=workspace, user=user)
+
+
+def can_manage_checklist(*, task, user) -> bool:
+    return can_update_task(task=task, user=user)
 
 
 def can_create_comment(*, task, user) -> bool:
-    return can_view_task(task=task, user=user) and is_project_writable(task.project)
+    return can_view_task(task=task, user=user) and is_task_writable(task)
 
 
 def can_delete_comment(*, comment, user) -> bool:
-    if not is_project_writable(comment.task.project):
+    if not is_task_writable(comment.task) or not can_view_task(task=comment.task, user=user):
         return False
 
     if can_manage_workspace(workspace=comment.task.project.workspace, user=user):
         return True
 
-    return getattr(comment.author, "id", None) == getattr(user, "id", None)
+    user_id = getattr(user, "id", None)
+    if user_id is None:
+        return False
+
+    author_id = getattr(comment, "author_id", None)
+    return author_id is not None and author_id == user_id

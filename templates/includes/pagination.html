@@ -1,0 +1,52 @@
+{% load core_tags %}
+{% if page_obj and page_obj.has_other_pages %}
+<nav aria-label="Page navigation" class="mt-4">
+    <ul class="pagination justify-content-center mb-0">
+        {% if page_obj.has_previous %}
+            <li class="page-item">
+                <a class="page-link"
+                   href="?{% if pagination_filter_form %}{{ pagination_query }}page={{ page_obj.previous_page_number }}{% else %}{% url_replace page=page_obj.previous_page_number %}{% endif %}"
+                   {% if htmx_target %}hx-get="?{% if pagination_filter_form %}page={{ page_obj.previous_page_number }}{% else %}{% url_replace page=page_obj.previous_page_number %}{% endif %}" {% if pagination_filter_form %}hx-include="{{ pagination_filter_form }}" hx-sync="{{ pagination_filter_form }}:replace"{% endif %} hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}
+                   aria-label="Previous">
+                    &laquo; Previous
+                </a>
+            </li>
+        {% else %}
+            <li class="page-item disabled">
+                <span class="page-link">&laquo; Previous</span>
+            </li>
+        {% endif %}
+
+        {% for num in page_obj.paginator.page_range %}
+            {% if page_obj.number == num %}
+                <li class="page-item active" aria-current="page">
+                    <span class="page-link">{{ num }}</span>
+                </li>
+            {% elif num > page_obj.number|add:'-3' and num < page_obj.number|add:'3' %}
+                <li class="page-item">
+                    <a class="page-link"
+                       href="?{% if pagination_filter_form %}{{ pagination_query }}page={{ num }}{% else %}{% url_replace page=num %}{% endif %}"
+                       {% if htmx_target %}hx-get="?{% if pagination_filter_form %}page={{ num }}{% else %}{% url_replace page=num %}{% endif %}" {% if pagination_filter_form %}hx-include="{{ pagination_filter_form }}" hx-sync="{{ pagination_filter_form }}:replace"{% endif %} hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}>
+                        {{ num }}
+                    </a>
+                </li>
+            {% endif %}
+        {% endfor %}
+
+        {% if page_obj.has_next %}
+            <li class="page-item">
+                <a class="page-link"
+                   href="?{% if pagination_filter_form %}{{ pagination_query }}page={{ page_obj.next_page_number }}{% else %}{% url_replace page=page_obj.next_page_number %}{% endif %}"
+                   {% if htmx_target %}hx-get="?{% if pagination_filter_form %}page={{ page_obj.next_page_number }}{% else %}{% url_replace page=page_obj.next_page_number %}{% endif %}" {% if pagination_filter_form %}hx-include="{{ pagination_filter_form }}" hx-sync="{{ pagination_filter_form }}:replace"{% endif %} hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}
+                   aria-label="Next">
+                    Next &raquo;
+                </a>
+            </li>
+        {% else %}
+            <li class="page-item disabled">
+                <span class="page-link">Next &raquo;</span>
+            </li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}

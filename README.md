@@ -1,7 +1,7 @@
 # Team Task Manager
 
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Django](https://img.shields.io/badge/Django-5.1-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
+[![Django](https://img.shields.io/badge/Django-5.2_LTS-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
 [![DRF](https://img.shields.io/badge/DRF-3.15-A30000?logo=django&logoColor=white)](https://www.django-rest-framework.org/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![JWT](https://img.shields.io/badge/Auth-JWT-000000?logo=jsonwebtokens&logoColor=white)](https://django-rest-framework-simplejwt.readthedocs.io/)
@@ -66,7 +66,7 @@ The UI is intentionally lightweight, but the project includes a polished server-
 ## Stack
 
 - Python 3.13
-- Django 5.1
+- Django 5.2 LTS
 - Django REST Framework
 - Simple JWT
 - PostgreSQL via `DATABASE_URL`
@@ -252,8 +252,8 @@ Render behavior:
 
 - installs dependencies in `build.sh`
 - collects static files during build
-- runs migrations in `preDeployCommand`
-- starts Gunicorn with a Uvicorn worker
+- applies migrations on startup for the free web service, with a two-second PostgreSQL lock timeout on the migration connection
+- starts Gunicorn with a Uvicorn worker after migrations succeed
 - uses `/healthz/` for health checks
 - exposes `/readyz/` for deeper readiness validation
 - auto-configures secure proxy and HTTPS-related settings when `RENDER` is present
@@ -272,9 +272,10 @@ python manage.py createsuperuser
 
 Manual Render values:
 
-- Build Command: `./build.sh`
-- Pre-Deploy Command: `python manage.py migrate --no-input`
-- Start Command: `python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind 0.0.0.0:$PORT`
+- Build Command: `bash build.sh`
+- Start Command: `python manage.py migrate_for_deploy --no-input && exec python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind "0.0.0.0:$PORT"`
+
+See the [TTM 2.0 deployment and recovery runbook](docs/TTM_2_0_RELEASE.md) for migration checks, startup failures, and non-destructive rollback.
 
 ### Docker
 
@@ -287,7 +288,7 @@ The repository also includes a production-oriented Docker setup:
 Typical startup flow:
 
 1. wait for database connectivity
-2. `python manage.py migrate --noinput`
+2. `python manage.py migrate_for_deploy --noinput`
 3. `python manage.py collectstatic --noinput`
 4. `gunicorn` on port `8000`
 
@@ -379,9 +380,16 @@ Key server-rendered routes:
 
 - `GET, POST /api/tasks/`
 - `POST /api/tasks/bulk-update/`
-- `GET, PATCH /api/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
+- `GET, PATCH, DELETE /api/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
 - `GET, POST /api/comments/`
 - `DELETE /api/comments/<id>/`
+
+Task URLs are stable for the lifetime of a task. Permanent deletion retires its complete
+workspace/project/task slug route: creating another task with the same title uses a new
+slug, and delayed requests to the retired URL cannot target the replacement task. Use
+the returned slug, rather than deriving it from the title. The migration preserves
+existing live routes and backfills recoverable deletion history; see the
+[release and recovery runbook](docs/TTM_2_0_RELEASE.md) for deployment boundaries.
 
 ### Activity
 
@@ -450,6 +458,23 @@ TTM exposes a local command-driven automation layer for Codex-style agents.
 
 These commands call Django services directly, so they reuse the same permissions, slug rules, and activity logging as the HTML and API layers.
 
+All agent writes (including create, update, close, structured, file, and batch
+requests) require exact `id:<pk>` references returned by listing, creation or
+preview. Workspace, project and task IDs are stable within the database under
+normal Django-generated primary keys; they do not follow a renamed or recreated
+object. Do not copy IDs between databases or reuse them after a database reset.
+A missing or mismatched reference fails closed. Names and slugs are accepted only
+for non-mutating discovery. This is a deliberate write-contract change: callers
+using old name/slug mutation requests must discover the target first and persist
+its returned `ref` (or `workspace_ref`, `project_ref`, `task_ref` in results).
+Assignments likewise require the member `ref` from discovery (`id:<pk>`).
+The original human-readable slug result fields remain for display. Review the
+selected object before execution; do not resolve a deleted target by name again.
+In read-only request previews, use `task: title:<exact title>` (case-insensitive,
+must be unique in the project) to discover a current task whose title collides
+with another task's live or retired slug. Use `task: slug:<slug>` for an exact
+route lookup without a title fallback. Both forms are rejected for writes.
+
 Useful commands:
 
 ```bash
@@ -457,21 +482,21 @@ python manage.py agent_list_workspaces --actor owner
 python manage.py agent_list_projects --actor owner --workspace engineering
 python manage.py agent_list_members --actor owner --workspace engineering
 python manage.py agent_list_tasks --actor owner --workspace engineering --project backend
-python manage.py agent_create_project --actor owner --workspace engineering --name "Ops Console"
-python manage.py agent_create_task --actor owner --workspace engineering --project backend --title "Add audit export"
-python manage.py agent_update_task --actor owner --workspace engineering --project backend --task ship-api --status done
+python manage.py agent_create_project --actor owner --workspace id:1 --name "Ops Console"
+python manage.py agent_create_task --actor owner --workspace id:1 --project id:2 --title "Add audit export"
+python manage.py agent_update_task --actor owner --workspace id:1 --project id:2 --task id:3 --status done
 ```
 
-Higher-level request capture:
+Higher-level request capture (illustrative IDs; use your discovery results):
 
 ```bash
 python manage.py agent_capture_request --actor owner --request "action: create_task
-workspace: Engineering
-project: Backend
+workspace: id:1
+project: id:2
 title: Add audit export
 description: Build a command for exporting workspace activity
 priority: high
-assignee: alice"
+assignee: id:4"
 ```
 
 Preview before writing:
@@ -484,8 +509,17 @@ title: Preview task only"
 ```
 
 Batch requests are supported with `---` separators, and file-based workflows are available through `agent_apply_file`.
+Batches are atomic. To create a task in a project created earlier in the same
+batch, use `project: new:1` (where `1` is the earlier one-based create-project
+block number) with the same exact workspace ID. That alias only targets the
+newly created object within that batch; it is not a predicted slug or name.
+Markdown briefs which create a project generate that local alias automatically.
 
-Markdown checklists also work for bulk task creation and maintenance, including `Task Action: update_task`.
+Markdown checklists also work for bulk task creation and maintenance, including
+`Task Action: update_task`. Every updated/closed task bullet must include an
+explicit `task: id:<pk>` field. The bullet text is never used as target identity.
+For updates, the bullet is only a display label; add an explicit indented
+`title:` field to rename the task. For creation, the bullet supplies its title.
 
 Structured requests can also use Russian keys and values.
 
