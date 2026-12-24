@@ -458,13 +458,18 @@ TTM exposes a local command-driven automation layer for Codex-style agents.
 
 These commands call Django services directly, so they reuse the same permissions, slug rules, and activity logging as the HTML and API layers.
 
-For deferred, retried or batched task updates, capture and pass the exact workspace,
-project and task slugs returned by the listing or creation operation. Task titles
-are accepted as a convenience for immediate interactive lookup, not as stable
-identifiers: titles may be duplicated, renamed or reused after deletion. A retired
-task slug is rejected and never falls back to a title lookup, so a title that
-matches a retired slug may also require the live task's exact slug. The same
-rules apply to MCP task changes.
+All agent writes (including create, update, close, structured, file, and batch
+requests) require exact `id:<pk>` references returned by listing, creation or
+preview. Workspace, project and task IDs are stable within the database under
+normal Django-generated primary keys; they do not follow a renamed or recreated
+object. Do not copy IDs between databases or reuse them after a database reset.
+A missing or mismatched reference fails closed. Names and slugs are accepted only
+for non-mutating discovery. This is a deliberate write-contract change: callers
+using old name/slug mutation requests must discover the target first and persist
+its returned `ref` (or `workspace_ref`, `project_ref`, `task_ref` in results).
+Assignments likewise require the member `ref` from discovery (`id:<pk>`).
+The original human-readable slug result fields remain for display. Review the
+selected object before execution; do not resolve a deleted target by name again.
 
 Useful commands:
 
@@ -473,21 +478,21 @@ python manage.py agent_list_workspaces --actor owner
 python manage.py agent_list_projects --actor owner --workspace engineering
 python manage.py agent_list_members --actor owner --workspace engineering
 python manage.py agent_list_tasks --actor owner --workspace engineering --project backend
-python manage.py agent_create_project --actor owner --workspace engineering --name "Ops Console"
-python manage.py agent_create_task --actor owner --workspace engineering --project backend --title "Add audit export"
-python manage.py agent_update_task --actor owner --workspace engineering --project backend --task ship-api --status done
+python manage.py agent_create_project --actor owner --workspace id:1 --name "Ops Console"
+python manage.py agent_create_task --actor owner --workspace id:1 --project id:2 --title "Add audit export"
+python manage.py agent_update_task --actor owner --workspace id:1 --project id:2 --task id:3 --status done
 ```
 
-Higher-level request capture:
+Higher-level request capture (illustrative IDs; use your discovery results):
 
 ```bash
 python manage.py agent_capture_request --actor owner --request "action: create_task
-workspace: Engineering
-project: Backend
+workspace: id:1
+project: id:2
 title: Add audit export
 description: Build a command for exporting workspace activity
 priority: high
-assignee: alice"
+assignee: id:4"
 ```
 
 Preview before writing:
@@ -500,8 +505,15 @@ title: Preview task only"
 ```
 
 Batch requests are supported with `---` separators, and file-based workflows are available through `agent_apply_file`.
+Batches are atomic. To create a task in a project created earlier in the same
+batch, use `project: new:1` (where `1` is the earlier one-based create-project
+block number) with the same exact workspace ID. That alias only targets the
+newly created object within that batch; it is not a predicted slug or name.
+Markdown briefs which create a project generate that local alias automatically.
 
-Markdown checklists also work for bulk task creation and maintenance, including `Task Action: update_task`.
+Markdown checklists also work for bulk task creation and maintenance, including
+`Task Action: update_task`. Every updated/closed task bullet must include an
+explicit `task: id:<pk>` field. The bullet text is never used as target identity.
 
 Structured requests can also use Russian keys and values.
 

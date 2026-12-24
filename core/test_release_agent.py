@@ -9,7 +9,7 @@ from django.core.management.base import CommandError
 from django.test import TestCase
 
 from activity.models import ActivityLog
-from core.agent import create_task_for_agent, resolve_task, update_task_for_agent
+from core.agent import create_task_for_agent, resolve_task, stable_ref, update_task_for_agent
 from core.exceptions import DomainError
 from projects.services import create_project
 from tasks.models import Task, TaskStatus
@@ -41,8 +41,8 @@ class AgentCreateReleaseTests(TestCase):
         call_command(
             "agent_create_task",
             actor=actor.username,
-            workspace=self.workspace.slug,
-            project=self.project.slug,
+            workspace=stable_ref(self.workspace),
+            project=stable_ref(self.project),
             title=title,
             status=status,
             stdout=stdout,
@@ -83,38 +83,277 @@ class AgentCreateReleaseTests(TestCase):
     def _agent_task(self, title):
         return create_task_for_agent(
             actor_ref=self.owner.username,
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
             title=title,
         )
 
     def test_retired_slug_cannot_fall_back_to_replacement_task_title(self):
         original = self._agent_task("alpha")
         retired = original.slug
+        retired_ref = stable_ref(original)
         delete_task(task=original, actor=self.owner)
         replacement = self._agent_task("alpha")
         self.assertNotEqual(replacement.slug, retired)
-        with self.assertRaisesMessage(DomainError, "has been retired"):
+        with self.assertRaisesMessage(DomainError, "was not found or is no longer accessible"):
             update_task_for_agent(
                 actor_ref=self.owner.username,
-                workspace_ref=self.workspace.slug,
-                project_ref=self.project.slug,
-                task_ref=retired,
+                workspace_ref=stable_ref(self.workspace),
+                project_ref=stable_ref(self.project),
+                task_ref=retired_ref,
                 status=TaskStatus.DONE,
             )
         replacement.refresh_from_db()
         self.assertEqual(replacement.status, TaskStatus.TODO)
         updated = update_task_for_agent(
             actor_ref=self.owner.username,
-            workspace_ref=self.workspace.slug,
-            project_ref=self.project.slug,
-            task_ref=replacement.slug,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
+            task_ref=stable_ref(replacement),
             status=TaskStatus.DONE,
         )
         self.assertEqual(updated.pk, replacement.pk)
         self.assertEqual(updated.status, TaskStatus.DONE)
-        # Unissued human-readable titles remain supported by the CLI.
+        # Human-readable title discovery remains read-only.
         title_task = self._agent_task("Human readable task")
         self.assertEqual(
             resolve_task(project=self.project, task_ref="Human readable task"), title_task
         )
+
+    def test_title_and_slug_writes_fail_closed_even_when_successor_matches(self):
+        original = self._agent_task("Release notes")
+        old_title, old_slug = original.title, original.slug
+        delete_task(task=original, actor=self.owner)
+        successor = self._agent_task(old_title)
+        for reference in (old_title, old_slug, successor.title, successor.slug):
+            with self.subTest(reference=reference):
+                with self.assertRaisesMessage(DomainError, "require an exact id:<pk>"):
+                    update_task_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=stable_ref(self.workspace),
+                        project_ref=stable_ref(self.project),
+                        task_ref=reference,
+                        status=TaskStatus.DONE,
+                    )
+        successor.refresh_from_db()
+        self.assertEqual(successor.status, TaskStatus.TODO)
+
+    def test_stale_project_reference_never_selects_another_project(self):
+        original = self._agent_task("Same task")
+        old_project_ref, old_project_slug = stable_ref(self.project), self.project.slug
+        old_task_ref = stable_ref(original)
+        self.project.delete()
+        contender = create_project(
+            workspace=self.workspace,
+            name="Contender",
+            description="",
+            created_by=self.owner,
+        )
+        # A live project now has a name equal to the deleted project's slug.
+        contender.name = old_project_slug
+        contender.save(update_fields=["name"])
+        contender_task = create_task_for_agent(
+            actor_ref=self.owner.username,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(contender),
+            title="Same task",
+        )
+        reincarnated = create_project(
+            workspace=self.workspace,
+            name="Agent release project",
+            description="",
+            created_by=self.owner,
+        )
+        self.assertEqual(reincarnated.slug, old_project_slug)
+        for reference in (old_project_ref, old_project_slug):
+            with self.subTest(reference=reference):
+                with self.assertRaises(DomainError):
+                    create_task_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=stable_ref(self.workspace),
+                        project_ref=reference,
+                        title="Must not be created",
+                    )
+                with self.assertRaises(DomainError):
+                    update_task_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=stable_ref(self.workspace),
+                        project_ref=reference,
+                        task_ref=old_task_ref,
+                        status=TaskStatus.DONE,
+                    )
+        with self.assertRaises(DomainError):
+            update_task_for_agent(
+                actor_ref=self.owner.username,
+                workspace_ref=stable_ref(self.workspace),
+                project_ref=stable_ref(reincarnated),
+                task_ref=old_task_ref,
+                status=TaskStatus.DONE,
+            )
+        contender_task.refresh_from_db()
+        self.assertEqual(contender_task.status, TaskStatus.TODO)
+        self.assertFalse(Task.objects.filter(title="Must not be created").exists())
+
+    def test_stale_workspace_ref_rejects_recreated_workspace(self):
+        from core.agent import create_project_for_agent
+
+        workspace_ref, workspace_slug = stable_ref(self.workspace), self.workspace.slug
+        name = self.workspace.name
+        self.workspace.delete()
+        replacement = create_workspace(owner=self.owner, name=name)
+        self.assertEqual(replacement.slug, workspace_slug)
+        for reference in (workspace_ref, workspace_slug):
+            with self.subTest(reference=reference):
+                with self.assertRaises(DomainError):
+                    create_project_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=reference,
+                        name="Never created",
+                    )
+        self.assertFalse(replacement.projects.exists())
+
+    def test_mutation_id_chain_cannot_escape_membership_or_project(self):
+        task = self._agent_task("Protected target")
+        other_workspace = create_workspace(owner=self.owner, name="Other workspace")
+        other_project = create_project(
+            workspace=other_workspace, name="Other project", description="", created_by=self.owner,
+        )
+        for workspace, project in (
+            (other_workspace, self.project),
+            (other_workspace, other_project),
+            (self.workspace, other_project),
+        ):
+            with self.subTest(workspace=workspace.pk, project=project.pk):
+                with self.assertRaises(DomainError):
+                    update_task_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=stable_ref(workspace),
+                        project_ref=stable_ref(project),
+                        task_ref=stable_ref(task),
+                        status=TaskStatus.DONE,
+                    )
+        with self.assertRaises(DomainError):
+            update_task_for_agent(
+                actor_ref=self.member.username,
+                workspace_ref=stable_ref(other_workspace),
+                project_ref=stable_ref(other_project),
+                task_ref=stable_ref(task),
+                status=TaskStatus.DONE,
+            )
+        task.refresh_from_db()
+        self.assertEqual(task.status, TaskStatus.TODO)
+
+    def test_agent_batch_new_project_alias_uses_created_row_not_name(self):
+        from core.agent import execute_agent_batch_request
+
+        workspace_ref = stable_ref(self.workspace)
+        name = self.project.name
+        result = execute_agent_batch_request(
+            actor_ref=self.owner.username,
+            request_text=(
+                f"action: create_project\nworkspace: {workspace_ref}\nname: {name}\n"
+                "---\n"
+                f"action: create_task\nworkspace: {workspace_ref}\nproject: new:1\n"
+                "title: Aliased task\n"
+            ),
+        )
+        self.assertNotEqual(result[0]["project_ref"], stable_ref(self.project))
+        self.assertEqual(result[0]["project_ref"], result[1]["project_ref"])
+        self.assertFalse(self.project.tasks.filter(title="Aliased task").exists())
+        task = Task.objects.get(title="Aliased task")
+        self.assertEqual(stable_ref(task), result[1]["task_ref"])
+
+    def test_batch_and_markdown_reject_unbound_mutation_and_roll_back(self):
+        from core.agent import execute_agent_batch_request
+
+        workspace_ref, project_ref = stable_ref(self.workspace), stable_ref(self.project)
+        task = self._agent_task("Existing task")
+        before = ActivityLog.objects.filter(workspace=self.workspace).count()
+        with self.assertRaisesMessage(DomainError, "require an exact id:<pk>"):
+            execute_agent_batch_request(
+                actor_ref=self.owner.username,
+                request_text=(
+                    f"action: create_task\nworkspace: {workspace_ref}\nproject: {project_ref}\n"
+                    "title: Roll back me\n---\n"
+                    f"action: update_task\nworkspace: {workspace_ref}\nproject: {project_ref}\n"
+                    f"task: {task.title}\nstatus: done\n"
+                ),
+            )
+        self.assertFalse(Task.objects.filter(title="Roll back me").exists())
+        with self.assertRaisesMessage(DomainError, "require an explicit task reference"):
+            execute_agent_batch_request(
+                actor_ref=self.owner.username,
+                request_text=(
+                    f"Workspace: {workspace_ref}\nProject: {project_ref}\n"
+                    f"Task Action: update_task\n- [x] {task.title}\n"
+                ),
+            )
+        task.refresh_from_db()
+        self.assertEqual(task.status, TaskStatus.TODO)
+        self.assertEqual(ActivityLog.objects.filter(workspace=self.workspace).count(), before)
+
+    def test_stable_assignee_ref_does_not_follow_reused_username(self):
+        username, assignee_ref = self.member.username, stable_ref(self.member)
+        self.member.delete()
+        replacement = User.objects.create_user(username=username)
+        Membership.objects.create(
+            workspace=self.workspace, user=replacement, role=MembershipRole.MEMBER
+        )
+        for reference in (username, assignee_ref):
+            with self.subTest(reference=reference):
+                with self.assertRaises(DomainError):
+                    create_task_for_agent(
+                        actor_ref=self.owner.username,
+                        workspace_ref=stable_ref(self.workspace),
+                        project_ref=stable_ref(self.project),
+                        title="Assignment must fail",
+                        assignee_ref=reference,
+                    )
+        self.assertFalse(Task.objects.filter(title="Assignment must fail").exists())
+
+    def test_read_preview_and_mcp_return_stable_refs_without_title_writes(self):
+        from asgiref.sync import async_to_sync
+
+        from core.agent import list_tasks_for_agent, preview_agent_request
+        from core.mcp_server import ttm_update_task
+
+        task = create_task_for_agent(
+            actor_ref=self.owner.username,
+            workspace_ref=stable_ref(self.workspace),
+            project_ref=stable_ref(self.project),
+            title="Discover me",
+            assignee_ref=stable_ref(self.member),
+        )
+        payload = preview_agent_request(
+            actor_ref=self.owner.username,
+            request_text=(
+                "action: update_task\n"
+                f"workspace: {self.workspace.name}\nproject: {self.project.name}\n"
+                f"task: {task.title}\nstatus: done\n"
+            ),
+        )
+        listing = list_tasks_for_agent(
+            actor_ref=self.owner.username,
+            workspace_ref=self.workspace.name,
+            project_ref=self.project.name,
+        )
+        self.assertEqual(payload["task_ref"], listing[0]["ref"])
+        with self.assertRaisesMessage(ValueError, "require an exact id:<pk>"):
+            async_to_sync(ttm_update_task)(
+                actor_ref=self.owner.username,
+                workspace_ref=payload["workspace_ref"],
+                project_ref=payload["project_ref"],
+                task_ref=task.title,
+                status=TaskStatus.DONE,
+            )
+        response = async_to_sync(ttm_update_task)(
+            actor_ref=self.owner.username,
+            workspace_ref=payload["workspace_ref"],
+            project_ref=payload["project_ref"],
+            task_ref=payload["task_ref"],
+            status=TaskStatus.DONE,
+        )
+        self.assertEqual(response["task_ref"], payload["task_ref"])
+        self.assertEqual(response["status"], TaskStatus.DONE)
+        self.assertEqual(response["assignee"], self.member.username)
+        self.assertEqual(response["assignee_ref"], stable_ref(self.member))

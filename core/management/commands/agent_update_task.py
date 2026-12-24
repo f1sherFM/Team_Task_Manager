@@ -2,7 +2,7 @@ import json
 
 from django.core.management.base import BaseCommand, CommandError
 
-from core.agent import update_task_for_agent
+from core.agent import task_payload, update_task_for_agent
 from core.exceptions import DomainError
 
 
@@ -11,14 +11,20 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--actor", required=True, help="Username or email for the acting user.")
-        parser.add_argument("--workspace", required=True, help="Workspace slug or visible name.")
-        parser.add_argument("--project", required=True, help="Project slug or visible name.")
-        parser.add_argument("--task", required=True, help="Task slug or visible title.")
+        parser.add_argument(
+            "--workspace", required=True, help="Workspace id:<pk> ref from listing or preview."
+        )
+        parser.add_argument(
+            "--project", required=True, help="Project id:<pk> reference from listing or preview."
+        )
+        parser.add_argument(
+            "--task", required=True, help="Task id:<pk> reference from listing or preview."
+        )
         parser.add_argument("--title", help="Optional new title.")
         parser.add_argument("--description", help="Optional new description.")
         parser.add_argument("--priority", help="Optional new priority.")
         parser.add_argument("--due-date", dest="due_date", help="Optional YYYY-MM-DD due date.")
-        parser.add_argument("--assignee", help="Optional new assignee username or email.")
+        parser.add_argument("--assignee", help="Optional assignee id:<pk> (empty to clear).")
         parser.add_argument("--status", help="Optional new status.")
 
     def handle(self, *args, **options):
@@ -39,13 +45,7 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
         self.stdout.write(
             json.dumps(
-                {
-                    "workspace": task.project.workspace.slug,
-                    "project": task.project.slug,
-                    "task": task.slug,
-                    "title": task.title,
-                    "status": task.status,
-                },
+                task_payload(task),
                 indent=2,
             )
         )

@@ -1,6 +1,6 @@
 from django.http import Http404
 from rest_framework import generics, mixins, status, viewsets
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.filters import OrderingFilter
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -40,7 +40,7 @@ from api.serializers import (
 from comments.models import Comment
 from comments.selectors import filter_comments, get_user_comments
 from comments.services import soft_delete_comment
-from core.exceptions import DomainError
+from core.exceptions import DomainError, DomainPermissionError
 from core.selectors import parse_bool_query
 from projects.models import Project
 from projects.selectors import filter_projects, get_workspace_project_by_slug
@@ -417,6 +417,8 @@ class TaskDetailAPIView(generics.RetrieveUpdateDestroyAPIView):
     def perform_destroy(self, instance):
         try:
             delete_task(task=instance, actor=self.request.user)
+        except DomainPermissionError as exc:
+            raise PermissionDenied(str(exc)) from exc
         except DomainError as exc:
             raise ValidationError({"detail": str(exc)}) from exc
 

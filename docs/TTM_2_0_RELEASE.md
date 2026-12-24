@@ -31,3 +31,7 @@ If a deployed application fails:
 Regression `tasks.test_rollout_release.ArchiveDefaultRolloutTests` proves that historical `0002` task inserts succeed immediately after corrected `0003` and after `0005`, without providing `is_archived`, and that upgrading an existing schema with a missing default preserves already-accepted archive flags, tags and checklist data. This demonstrates database-level compatibility and an additive repair; it does not certify every legacy application operation against the new schema. `DeploymentMigrationTimeoutTests` exercises the deployment command against an actual PostgreSQL lock, checks that the migration fails safely, then verifies that it can be retried after releasing the blocker.
 
 The complete production backup/restore and platform deployment remain operator checks; no migration is run on production by these regression tests.
+
+### Permanent task deletion and discussion ownership
+
+Workspace owners/admins retain the ability to permanently delete a task. A regular task creator may permanently delete their own task only when it has no comments by another user, including retained soft-deleted comments. Otherwise, archive it to retain its discussion. This rule is checked again after locking the project and task; comments added concurrently cannot bypass the permission check.

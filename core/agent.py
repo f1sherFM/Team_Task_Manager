@@ -1,9 +1,10 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils.dateparse import parse_date
 from django.utils.text import slugify
 
@@ -23,13 +24,16 @@ User = get_user_model()
 KEY_ALIASES = {
     "workspace": "workspace",
     "workspace_slug": "workspace",
+    "workspace_ref": "workspace",
     "воркспейс": "workspace",
     "пространство": "workspace",
     "project": "project",
     "project_slug": "project",
+    "project_ref": "project",
     "проект": "project",
     "task": "task",
     "task_slug": "task",
+    "task_ref": "task",
     "задача": "task",
     "title": "title",
     "название": "title",
@@ -45,6 +49,7 @@ KEY_ALIASES = {
     "срок": "due_date",
     "дедлайн": "due_date",
     "assignee": "assignee",
+    "assignee_ref": "assignee",
     "исполнитель": "assignee",
     "status": "status",
     "статус": "status",
@@ -119,6 +124,7 @@ def list_workspaces_for_agent(*, actor_ref: str) -> list[dict]:
     return [
         {
             "slug": workspace.slug,
+            "ref": stable_ref(workspace),
             "name": workspace.name,
             "owner": workspace.owner.username,
         }
@@ -133,6 +139,7 @@ def list_projects_for_agent(*, actor_ref: str, workspace_ref: str) -> list[dict]
     return [
         {
             "slug": project.slug,
+            "ref": stable_ref(project),
             "name": project.name,
             "is_archived": project.is_archived,
         }
@@ -147,6 +154,7 @@ def list_members_for_agent(*, actor_ref: str, workspace_ref: str) -> list[dict]:
     return [
         {
             "username": membership.user.username,
+            "ref": stable_ref(membership.user),
             "email": membership.user.email,
             "role": membership.role,
         }
@@ -162,15 +170,18 @@ def list_tasks_for_agent(*, actor_ref: str, workspace_ref: str, project_ref: str
     return [
         {
             "slug": task.slug,
+            "ref": stable_ref(task),
             "title": task.title,
             "status": task.status,
             "priority": task.priority,
             "assignee": task.assignee.username if task.assignee else None,
+            "assignee_ref": f"id:{task.assignee_id}" if task.assignee_id else None,
         }
         for task in tasks
     ]
 
 
+@transaction.atomic
 def create_project_for_agent(
     *,
     actor_ref: str,
@@ -179,7 +190,11 @@ def create_project_for_agent(
     description: str = "",
 ) -> Project:
     actor = resolve_actor(actor_ref=actor_ref)
-    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref)
+    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref, strict=True)
+    try:
+        workspace = Workspace.objects.select_for_update().get(pk=workspace.pk)
+    except Workspace.DoesNotExist as exc:
+        raise DomainError("Workspace no longer exists.") from exc
     return create_project(
         workspace=workspace,
         name=name,
@@ -201,10 +216,12 @@ def create_task_for_agent(
     status: str | None = None,
 ):
     actor = resolve_actor(actor_ref=actor_ref)
-    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref)
-    project = resolve_project(actor=actor, workspace=workspace, project_ref=project_ref)
+    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref, strict=True)
+    project = resolve_project(
+        actor=actor, workspace=workspace, project_ref=project_ref, strict=True
+    )
     assignee = (
-        resolve_workspace_user(workspace=workspace, user_ref=assignee_ref)
+        resolve_workspace_user(workspace=workspace, user_ref=assignee_ref, strict=True)
         if assignee_ref
         else None
     )
@@ -238,14 +255,16 @@ def update_task_for_agent(
     status: str | None = None,
 ):
     actor = resolve_actor(actor_ref=actor_ref)
-    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref)
-    project = resolve_project(actor=actor, workspace=workspace, project_ref=project_ref)
-    task = resolve_task(project=project, task_ref=task_ref)
+    workspace = resolve_workspace(actor=actor, workspace_ref=workspace_ref, strict=True)
+    project = resolve_project(
+        actor=actor, workspace=workspace, project_ref=project_ref, strict=True
+    )
+    task = resolve_task(project=project, task_ref=task_ref, strict=True)
 
     assignee = UNSET
     if assignee_ref is not None:
         assignee = (
-            resolve_workspace_user(workspace=workspace, user_ref=assignee_ref)
+            resolve_workspace_user(workspace=workspace, user_ref=assignee_ref, strict=True)
             if assignee_ref
             else None
         )
@@ -283,7 +302,12 @@ def close_task_for_agent(
 
 
 def execute_agent_request(*, actor_ref: str, request_text: str) -> dict:
-    parsed_request = parse_agent_request(request_text=request_text)
+    return _execute_parsed_request(
+        actor_ref=actor_ref, parsed_request=parse_agent_request(request_text=request_text)
+    )
+
+
+def _execute_parsed_request(*, actor_ref: str, parsed_request: AgentParsedRequest) -> dict:
     if parsed_request.action == "create_project":
         if not parsed_request.workspace or not parsed_request.name:
             raise DomainError("Project requests require workspace and name.")
@@ -295,9 +319,7 @@ def execute_agent_request(*, actor_ref: str, request_text: str) -> dict:
         )
         return {
             "action": parsed_request.action,
-            "workspace": project.workspace.slug,
-            "project": project.slug,
-            "name": project.name,
+            **project_payload(project),
         }
 
     if parsed_request.action == "create_task":
@@ -354,7 +376,8 @@ def _preview_agent_request(
     *,
     actor_ref: str,
     request_text: str,
-    planned_projects: dict[tuple[str, str], str],
+    planned_projects: dict[str, tuple[str, str]],
+    block_number: int = 1,
 ) -> dict:
     actor = resolve_actor(actor_ref=actor_ref)
     parsed_request = parse_agent_request(request_text=request_text)
@@ -377,47 +400,47 @@ def _preview_agent_request(
     if parsed_request.workspace:
         workspace = resolve_workspace(actor=actor, workspace_ref=parsed_request.workspace)
         payload["workspace_slug"] = workspace.slug
+        payload["workspace_ref"] = stable_ref(workspace)
 
     if parsed_request.action == "create_project" and workspace and parsed_request.name:
         project_slug = slugify(parsed_request.name)
-        planned_projects[(workspace.slug, parsed_request.name.casefold())] = project_slug
-        planned_projects[(workspace.slug, project_slug.casefold())] = project_slug
+        project_alias = f"new:{block_number}"
+        planned_projects[project_alias] = (stable_ref(workspace), project_slug)
         payload["project_slug"] = project_slug
+        payload["project_ref"] = project_alias
 
     project = None
-    if parsed_request.workspace and parsed_request.project:
-        if workspace is None:
-            workspace = resolve_workspace(actor=actor, workspace_ref=parsed_request.workspace)
-        project_slug = planned_projects.get((workspace.slug, parsed_request.project.casefold()))
-        if project_slug is None:
+    if workspace and parsed_request.project:
+        if parsed_request.project.startswith("new:"):
+            plan = planned_projects.get(parsed_request.project)
+            if plan is None or plan[0] != stable_ref(workspace):
+                raise DomainError(
+                    "A new project reference must target an earlier creation in this workspace."
+                )
+            if parsed_request.action != "create_task":
+                raise DomainError("New project references are only supported for task creation.")
+            payload["project_slug"] = plan[1]
+            payload["project_ref"] = parsed_request.project
+        else:
             project = resolve_project(
-                actor=actor,
-                workspace=workspace,
-                project_ref=parsed_request.project,
+                actor=actor, workspace=workspace, project_ref=parsed_request.project
             )
-            project_slug = project.slug
-        payload["project_slug"] = project_slug
-        if project is None and project_slug == parsed_request.project:
-            project = resolve_project(
-                actor=actor,
-                workspace=workspace,
-                project_ref=project_slug,
-            )
+            payload["project_slug"] = project.slug
+            payload["project_ref"] = stable_ref(project)
 
-    if parsed_request.workspace and parsed_request.task:
-        if workspace is None or parsed_request.project is None:
-            raise DomainError("Task previews require workspace and project.")
+    if parsed_request.task:
         if project is None:
-            project_ref = payload.get("project_slug") or parsed_request.project
-            project = resolve_project(actor=actor, workspace=workspace, project_ref=project_ref)
+            raise DomainError("Task previews require an existing workspace and project.")
         task = resolve_task(project=project, task_ref=parsed_request.task)
         payload["task_slug"] = task.slug
+        payload["task_ref"] = stable_ref(task)
 
     if parsed_request.workspace and parsed_request.assignee:
         if workspace is None:
             workspace = resolve_workspace(actor=actor, workspace_ref=parsed_request.workspace)
         assignee = resolve_workspace_user(workspace=workspace, user_ref=parsed_request.assignee)
         payload["assignee_username"] = assignee.username
+        payload["assignee_ref"] = stable_ref(assignee)
     return payload
 
 
@@ -431,19 +454,40 @@ def execute_agent_batch_request(
     if not request_chunks:
         raise DomainError("No agent requests were found in the batch payload.")
     if preview:
-        planned_projects: dict[tuple[str, str], str] = {}
+        planned_projects: dict[str, tuple[str, str]] = {}
         return [
             _preview_agent_request(
                 actor_ref=actor_ref,
                 request_text=request_chunk,
                 planned_projects=planned_projects,
+                block_number=block_number,
             )
-            for request_chunk in request_chunks
+            for block_number, request_chunk in enumerate(request_chunks, 1)
         ]
-    return [
-        execute_agent_request(actor_ref=actor_ref, request_text=request_chunk)
-        for request_chunk in request_chunks
-    ]
+
+    # A same-batch alias points to the exact row created earlier, never its
+    # predicted slug or a name. Roll back the batch if any target is invalid.
+    results = []
+    created_projects = {}
+    with transaction.atomic():
+        for block_number, request_chunk in enumerate(request_chunks, 1):
+            parsed = parse_agent_request(request_text=request_chunk)
+            if parsed.project and parsed.project.startswith("new:"):
+                project = created_projects.get(parsed.project)
+                if (
+                    parsed.action != "create_task"
+                    or project is None
+                    or parsed.workspace != project["workspace_ref"]
+                ):
+                    raise DomainError(
+                        "A new project reference must target an earlier creation in this workspace."
+                    )
+                parsed = replace(parsed, project=project["project_ref"])
+            result = _execute_parsed_request(actor_ref=actor_ref, parsed_request=parsed)
+            if parsed.action == "create_project":
+                created_projects[f"new:{block_number}"] = result
+            results.append(result)
+    return results
 
 
 def execute_agent_file_request(
@@ -614,7 +658,7 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
         return []
 
     chunks: list[str] = []
-    if metadata.get("action") == "create_project":
+    if normalize_action(metadata.get("action")) == "create_project":
         workspace = metadata.get("workspace")
         project_name = metadata.get("project") or metadata.get("name")
         if workspace and project_name:
@@ -630,15 +674,23 @@ def parse_markdown_brief(*, request_text: str) -> list[str]:
     default_task_action = normalize_action(metadata.get("task_action", "create_task"))
     for task_chunk in task_chunks:
         task_action = normalize_action(task_chunk.get("action", default_task_action))
+        project_ref = (
+            "new:1" if normalize_action(metadata.get("action")) == "create_project"
+            else metadata.get("project", metadata.get("name", ""))
+        )
         task_lines = [
             f"action: {task_action}",
             f"workspace: {metadata.get('workspace', '')}",
-            f"project: {metadata.get('project', metadata.get('name', ''))}",
+            f"project: {project_ref}",
         ]
         if task_action == "create_task":
             task_lines.append(f"title: {task_chunk['title']}")
         else:
-            task_reference = task_chunk.get("task", task_chunk["title"])
+            task_reference = task_chunk.get("task")
+            if not task_reference:
+                raise DomainError(
+                    "Task updates in Markdown require an explicit task reference from discovery."
+                )
             task_lines.append(f"task: {task_reference}")
             if task_chunk["title"] != task_reference:
                 task_lines.append(f"title: {task_chunk['title']}")
@@ -677,27 +729,57 @@ def resolve_actor(*, actor_ref: str):
     return user
 
 
-def resolve_workspace(*, actor, workspace_ref: str) -> Workspace:
+def stable_ref(obj) -> str:
+    # Django's BigAutoField/AutoField sequence does not reuse IDs after normal
+    # deletion in supported databases. No name or route component is identity.
+    return f"id:{obj.pk}"
+
+
+def _resolve_stable_ref(*, queryset, reference: str, kind: str):
+    reference = reference.strip()
+    if not re.fullmatch(r"id:[1-9][0-9]{0,18}", reference) or int(reference[3:]) > 2**63 - 1:
+        raise DomainError(
+            f"{kind} writes require an exact id:<pk> reference from listing or preview."
+        )
+    obj = queryset.filter(pk=int(reference[3:])).first()
+    if obj is None:
+        raise DomainError(
+            f'{kind} reference "{reference}" was not found or is no longer accessible.'
+        )
+    return obj
+
+
+def resolve_workspace(*, actor, workspace_ref: str, strict: bool = False) -> Workspace:
     queryset = get_user_workspaces(actor)
+    if strict or workspace_ref.strip().startswith("id:"):
+        return _resolve_stable_ref(queryset=queryset, reference=workspace_ref, kind="Workspace")
     return _resolve_workspace_from_queryset(queryset=queryset, workspace_ref=workspace_ref)
 
 
-def resolve_project(*, actor, workspace: Workspace, project_ref: str) -> Project:
+def resolve_project(
+    *, actor, workspace: Workspace, project_ref: str, strict: bool = False
+) -> Project:
     queryset = get_workspace_projects(workspace=workspace)
+    if strict or project_ref.strip().startswith("id:"):
+        return _resolve_stable_ref(queryset=queryset, reference=project_ref, kind="Project")
     return _resolve_project_from_queryset(queryset=queryset, project_ref=project_ref)
 
 
-def resolve_task(*, project: Project, task_ref: str):
+def resolve_task(*, project: Project, task_ref: str, strict: bool = False):
     queryset = get_project_tasks(project=project)
+    if strict or task_ref.strip().startswith("id:"):
+        return _resolve_stable_ref(queryset=queryset, reference=task_ref, kind="Task")
     task_ref = task_ref.strip()
     task = queryset.filter(slug=task_ref).first()
     if task is not None:
         return task
     if is_task_url_reserved(project=project, slug=task_ref):
         raise DomainError(f'Task reference "{task_ref}" has been retired.')
-    task = queryset.filter(title__iexact=task_ref).first()
-    if task is not None:
-        return task
+    exact = list(queryset.filter(title__iexact=task_ref)[:2])
+    if len(exact) > 1:
+        raise DomainError(f'Task reference "{task_ref}" is ambiguous.')
+    if exact:
+        return exact[0]
 
     matches = list(queryset.filter(title__icontains=task_ref).order_by("created_at")[:2])
     if len(matches) == 1:
@@ -707,7 +789,13 @@ def resolve_task(*, project: Project, task_ref: str):
     raise DomainError(f'Task "{task_ref}" was not found in project "{project.slug}".')
 
 
-def resolve_workspace_user(*, workspace: Workspace, user_ref: str):
+def resolve_workspace_user(*, workspace: Workspace, user_ref: str, strict: bool = False):
+    if strict or user_ref.strip().startswith("id:"):
+        return _resolve_stable_ref(
+            queryset=User.objects.filter(workspace_memberships__workspace=workspace),
+            reference=user_ref,
+            kind="Assignee",
+        )
     membership = (
         Membership.objects.filter(workspace=workspace, user__username=user_ref)
         .select_related("user")
@@ -748,10 +836,13 @@ def parse_optional_date(raw_value: str | None) -> date | None:
 def _resolve_workspace_from_queryset(*, queryset, workspace_ref: str) -> Workspace:
     workspace_ref = workspace_ref.strip()
     workspace = queryset.filter(slug=workspace_ref).first()
-    if workspace is None:
-        workspace = queryset.filter(name__iexact=workspace_ref).first()
     if workspace is not None:
         return workspace
+    exact = list(queryset.filter(name__iexact=workspace_ref)[:2])
+    if len(exact) > 1:
+        raise DomainError(f'Workspace reference "{workspace_ref}" is ambiguous.')
+    if exact:
+        return exact[0]
 
     matches = list(queryset.filter(name__icontains=workspace_ref).order_by("name")[:2])
     if len(matches) == 1:
@@ -764,10 +855,13 @@ def _resolve_workspace_from_queryset(*, queryset, workspace_ref: str) -> Workspa
 def _resolve_project_from_queryset(*, queryset, project_ref: str) -> Project:
     project_ref = project_ref.strip()
     project = queryset.filter(slug=project_ref).first()
-    if project is None:
-        project = queryset.filter(name__iexact=project_ref).first()
     if project is not None:
         return project
+    exact = list(queryset.filter(name__iexact=project_ref)[:2])
+    if len(exact) > 1:
+        raise DomainError(f'Project reference "{project_ref}" is ambiguous.')
+    if exact:
+        return exact[0]
 
     matches = list(queryset.filter(name__icontains=project_ref).order_by("name")[:2])
     if len(matches) == 1:
@@ -860,12 +954,29 @@ def _extract_quoted_value(request_text: str, *, keywords: tuple[str, ...]) -> st
     return None
 
 
-def _task_payload(*, action: str, task) -> dict:
+def project_payload(project) -> dict:
     return {
-        "action": action,
+        "workspace": project.workspace.slug,
+        "workspace_ref": stable_ref(project.workspace),
+        "project": project.slug,
+        "project_ref": stable_ref(project),
+        "name": project.name,
+    }
+
+
+def task_payload(task) -> dict:
+    return {
         "workspace": task.project.workspace.slug,
+        "workspace_ref": stable_ref(task.project.workspace),
         "project": task.project.slug,
+        "project_ref": stable_ref(task.project),
         "task": task.slug,
+        "task_ref": stable_ref(task),
         "title": task.title,
         "status": task.status,
+        "assignee_ref": f"id:{task.assignee_id}" if task.assignee_id else None,
     }
+
+
+def _task_payload(*, action: str, task) -> dict:
+    return {"action": action, **task_payload(task)}

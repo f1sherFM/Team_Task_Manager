@@ -63,7 +63,7 @@
                 {% endif %}
             {% endwith %}
             {% if task.due_date %}
-                <span class="small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" style="font-size: 0.75rem;" title="Due date{% if task|is_task_overdue %} (Overdue!){% endif %}">
+                <span class="kanban-task-due-date small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" style="font-size: 0.75rem;" title="Due date{% if task|is_task_overdue %} (Overdue!){% endif %}">
                     {{ task.due_date|date:"M j" }}
                 </span>
             {% endif %}

@@ -1,4 +1,5 @@
 import json
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -20,6 +21,7 @@ from core.permissions import (
     has_membership_role,
 )
 from core.selectors import parse_bool_query
+from core.templatetags.core_tags import is_task_overdue
 from projects.models import Project
 from projects.selectors import get_workspace_project_by_slug
 from tasks.forms import TaskCreateForm, TaskUpdateForm
@@ -34,6 +36,53 @@ from tasks.selectors import (
     get_workspace_tags,
 )
 from tasks.services import change_task_status, create_task, update_task
+
+
+def _task_filter_values(params, *, prefix="", clear=False):
+    """Normalize each UI filter independently, keeping selector/API validation strict."""
+    def value(name):
+        return "" if clear else params.get(prefix + name, "").strip()
+
+    assignee = value("assignee")
+    if assignee in ("none", "unassigned"):
+        assignee = "unassigned"
+    elif assignee:
+        try:
+            assignee_id = int(assignee)
+            assignee = str(assignee_id) if 0 < assignee_id <= 2**63 - 1 else ""
+        except ValueError:
+            assignee = ""
+
+    try:
+        overdue = parse_bool_query(value("is_overdue"), param_name="is_overdue")
+    except ValueError:
+        overdue = None
+
+    archived = value("is_archived")
+    archived = "1" if archived in ("1", "true") else "all" if archived == "all" else "0"
+    status = value("status")
+    priority = value("priority")
+    return {
+        "search": value("search"),
+        "status": status if status in TaskStatus.values else "",
+        "priority": priority if priority in TaskPriority.values else "",
+        "assignee": assignee,
+        "tag": value("tag"),
+        "is_overdue": str(overdue).lower() if overdue is not None else "",
+        "is_archived": archived,
+    }
+
+
+def _task_filter_kwargs(filters):
+    return {
+        "status_value": filters["status"] or None,
+        "priority": filters["priority"] or None,
+        "assignee_id": filters["assignee"] or None,
+        "tag_slug": filters["tag"] or None,
+        "is_overdue": filters["is_overdue"] or None,
+        "is_archived": {"0": False, "1": True, "all": None}[filters["is_archived"]],
+        "search": filters["search"] or None,
+    }
 
 
 class ProjectTaskAccessMixin(LoginRequiredMixin):
@@ -90,75 +139,15 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         is_cleared = self.request.GET.get("clear") == "1"
-        if is_cleared:
-            search = None
-            status_val = None
-            priority = None
-            assignee_id = None
-            tag_slug = None
-            is_overdue = None
-            is_archived = False
-            archived_param = "0"
-        else:
-            search = self.request.GET.get("search", "").strip() or None
-            status_val = self.request.GET.get("status", "").strip() or None
-            if status_val not in TaskStatus.values:
-                status_val = None
-            priority = self.request.GET.get("priority", "").strip() or None
-            assignee_id = self.request.GET.get("assignee", "").strip() or None
-            tag_slug = self.request.GET.get("tag", "").strip() or None
-            is_overdue = self.request.GET.get("is_overdue", "").strip() or None
-            try:
-                overdue_filter = parse_bool_query(is_overdue, param_name="is_overdue")
-                is_overdue = str(overdue_filter).lower() if overdue_filter is not None else None
-            except ValueError:
-                is_overdue = None
-            archived_param = self.request.GET.get("is_archived", "").strip()
+        current_filters = _task_filter_values(self.request.GET, clear=is_cleared)
+        filter_kwargs = _task_filter_kwargs(current_filters)
 
-            if archived_param in ("1", "true"):
-                is_archived = True
-            elif archived_param == "all":
-                is_archived = None
-            else:
-                is_archived = False
-                archived_param = "0"
-
-        tasks_qs = get_project_tasks(project=self.project)
-        try:
-            tasks_qs = filter_tasks(
-                tasks_qs,
-                status_value=status_val,
-                priority=priority,
-                assignee_id=assignee_id,
-                tag_slug=tag_slug,
-                is_overdue=is_overdue,
-                is_archived=is_archived,
-                search=search,
-            )
-        except ValueError:
-            tasks_qs = filter_tasks(tasks_qs, is_archived=is_archived)
-
+        tasks_qs = filter_tasks(get_project_tasks(project=self.project), **filter_kwargs)
         paginator = Paginator(tasks_qs, 20)
         page_obj = paginator.get_page(self.request.GET.get("page"))
-
-        try:
-            kanban_board = get_kanban_board_tasks(
-                project=self.project,
-                per_column_limit=20,
-                status_value=status_val,
-                priority=priority,
-                assignee_id=assignee_id,
-                tag_slug=tag_slug,
-                is_overdue=is_overdue,
-                is_archived=is_archived,
-                search=search,
-            )
-        except ValueError:
-            kanban_board = get_kanban_board_tasks(
-                project=self.project,
-                per_column_limit=20,
-                is_archived=is_archived,
-            )
+        kanban_board = get_kanban_board_tasks(
+            project=self.project, per_column_limit=20, **filter_kwargs
+        )
 
         membership = get_workspace_membership(
             workspace=self.project.workspace,
@@ -177,15 +166,10 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
         context["can_change_task_status"] = is_workspace_admin
         context["project_tags"] = get_workspace_tags(workspace=self.project.workspace)
         context["members"] = get_project_task_candidates(project=self.project)
-        context["current_filters"] = {
-            "search": search or "",
-            "status": status_val or "",
-            "priority": priority or "",
-            "assignee": assignee_id or "",
-            "tag": tag_slug or "",
-            "is_overdue": is_overdue or "",
-            "is_archived": archived_param or "0",
-        }
+        context["current_filters"] = current_filters
+        context["pagination_query"] = urlencode({
+            name: value for name, value in current_filters.items() if value
+        }) + "&"
         context["htmx_target"] = "#tasks-view-container"
         context["is_cleared"] = is_cleared
         return context
@@ -331,6 +315,7 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
                     "task_slug": self.task.slug,
                     "status": self.task.status,
                     "status_display": self.task.get_status_display(),
+                    "is_overdue": is_task_overdue(self.task),
                 }
             )
 
@@ -443,37 +428,10 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
             )
 
         if is_htmx:
-            filter_search = request.POST.get("filter_search", "").strip() or None
-            filter_status = request.POST.get("filter_status", "").strip() or None
-            filter_priority = request.POST.get("filter_priority", "").strip() or None
-            filter_assignee = request.POST.get("filter_assignee", "").strip() or None
-            filter_tag = request.POST.get("filter_tag", "").strip() or None
-            filter_is_overdue = request.POST.get("filter_is_overdue", "").strip() or None
-            filter_is_archived = request.POST.get("filter_is_archived", "").strip()
-
-            if filter_is_archived in ("1", "true"):
-                is_archived = True
-            elif filter_is_archived == "all":
-                is_archived = None
-            else:
-                is_archived = False
-
-            filtered_qs = get_project_tasks(project=self.project)
-            try:
-                filtered_qs = filter_tasks(
-                    filtered_qs,
-                    status_value=filter_status,
-                    priority=filter_priority,
-                    assignee_id=filter_assignee,
-                    tag_slug=filter_tag,
-                    is_overdue=filter_is_overdue,
-                    is_archived=is_archived,
-                    search=filter_search,
-                )
-            except ValueError:
-                filtered_qs = filter_tasks(
-                    filtered_qs, status_value=filter_status, is_archived=is_archived
-                )
+            current_filters = _task_filter_values(request.POST, prefix="filter_")
+            filtered_qs = filter_tasks(
+                get_project_tasks(project=self.project), **_task_filter_kwargs(current_filters)
+            )
 
             matches_filters = filtered_qs.filter(id=task.id).exists()
 
@@ -535,44 +493,13 @@ class KanbanColumnLoadMoreView(ProjectTaskAccessMixin, View):
         except (ValueError, TypeError):
             limit = 20
 
-        search = request.GET.get("search", "").strip() or None
-        priority = request.GET.get("priority", "").strip() or None
-        assignee_id = request.GET.get("assignee", "").strip() or None
-        tag_slug = request.GET.get("tag", "").strip() or None
-        is_overdue = request.GET.get("is_overdue", "").strip() or None
-        archived_param = request.GET.get("is_archived", "").strip()
-
-        if archived_param in ("1", "true"):
-            is_archived = True
-        elif archived_param == "all":
-            is_archived = None
-        else:
-            is_archived = False
-            archived_param = "0"
-
-        try:
-            page_data = get_kanban_column_page(
-                project=self.project,
-                status=status,
-                cursor=cursor,
-                offset=offset,
-                limit=limit,
-                priority=priority,
-                assignee_id=assignee_id,
-                tag_slug=tag_slug,
-                is_overdue=is_overdue,
-                is_archived=is_archived,
-                search=search,
-            )
-        except ValueError:
-            page_data = get_kanban_column_page(
-                project=self.project,
-                status=status,
-                cursor=cursor,
-                offset=offset,
-                limit=limit,
-                is_archived=is_archived,
-            )
+        current_filters = _task_filter_values(request.GET)
+        filter_kwargs = _task_filter_kwargs(current_filters)
+        filter_kwargs.pop("status_value")  # The requested column is already validated.
+        page_data = get_kanban_column_page(
+            project=self.project, status=status, cursor=cursor, offset=offset,
+            limit=limit, **filter_kwargs,
+        )
 
         membership = get_workspace_membership(
             workspace=self.project.workspace,
@@ -590,15 +517,7 @@ class KanbanColumnLoadMoreView(ProjectTaskAccessMixin, View):
             "remaining_count": page_data["remaining_count"],
             "is_workspace_admin": is_workspace_admin,
             "can_change_task_status": is_workspace_admin,
-            "current_filters": {
-                "search": search or "",
-                "status": status,
-                "priority": priority or "",
-                "assignee": assignee_id or "",
-                "tag": tag_slug or "",
-                "is_overdue": is_overdue or "",
-                "is_archived": archived_param or "0",
-            },
+            "current_filters": current_filters,
         }
         return render(request, "tasks/partials/kanban_column_slice.html", context)
 

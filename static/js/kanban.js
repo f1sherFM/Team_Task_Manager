@@ -3,6 +3,7 @@
     'use strict';
 
     var sortableInstances = [];
+    var viewPreferences = new Map();
     var pendingQuickAdds = new WeakMap(); // XHR -> submission snapshot
     var pendingQuickAddKeys = new Map(); // stable form key -> pending XHR
     var boardDrafts = new Map();
@@ -47,7 +48,15 @@
 
         var userId = container.getAttribute('data-user-id') || 'guest';
         var storageKey = 'ttm_task_view_' + userId;
-        var preferredView = localStorage.getItem(storageKey) || 'board'; // Default is board for new users
+        // Explicit choices stay effective for this page even if storage access
+        // is blocked, including subsequent swaps of the board container.
+        var preferredView = viewPreferences.get(storageKey);
+        if (!preferredView) {
+            try {
+                preferredView = localStorage.getItem(storageKey);
+            } catch (e) { /* storage disabled */ }
+        }
+        preferredView = preferredView === 'list' ? 'list' : 'board';
 
         setViewMode(preferredView, false);
     }
@@ -62,13 +71,17 @@
         var listBtn = document.getElementById('view-mode-list-btn');
         var userId = container.getAttribute('data-user-id') || 'guest';
 
+        if (save) {
+            var storageKey = 'ttm_task_view_' + userId;
+            viewPreferences.set(storageKey, mode);
+            try { localStorage.setItem(storageKey, mode); } catch (e) { /* storage disabled */ }
+        }
         if (mode === 'list') {
             var switchingFromBoard = listView && listView.classList.contains('d-none');
             if (boardView) boardView.classList.add('d-none');
             if (listView) listView.classList.remove('d-none');
             if (boardBtn) boardBtn.classList.remove('active');
             if (listBtn) listBtn.classList.add('active');
-            if (save) localStorage.setItem('ttm_task_view_' + userId, 'list');
 
             // Initial and swapped content is already rendered by the server.
             // Refresh only for an explicit Board -> List transition, not after swaps.
@@ -78,7 +91,6 @@
             if (listView) listView.classList.add('d-none');
             if (boardBtn) boardBtn.classList.add('active');
             if (listBtn) listBtn.classList.remove('active');
-            if (save) localStorage.setItem('ttm_task_view_' + userId, 'board');
         }
     }
 
@@ -235,6 +247,21 @@
         });
     }
 
+    function updateCardDueDate(cardEl, isOverdue) {
+        var dueDate = cardEl.querySelector('.kanban-task-due-date');
+        if (!dueDate || typeof isOverdue !== 'boolean') return;
+        if (isOverdue) {
+            dueDate.classList.remove('text-body-secondary');
+            dueDate.classList.add('text-danger');
+            dueDate.classList.add('fw-bold');
+        } else {
+            dueDate.classList.remove('text-danger');
+            dueDate.classList.remove('fw-bold');
+            dueDate.classList.add('text-body-secondary');
+        }
+        dueDate.setAttribute('title', isOverdue ? 'Due date (Overdue!)' : 'Due date');
+    }
+
     function syncListViewCard(taskId, newStatus) {
         if (!taskId) return;
         var listCard = document.getElementById('task-card-' + taskId);
@@ -384,6 +411,7 @@
                         itemEl.setAttribute('data-status', newStatus);
                         if (statusMatchesFilters(newStatus)) {
                             updateCardStatusDropdown(itemEl, newStatus);
+                            updateCardDueDate(itemEl, data.is_overdue);
                         } else {
                             itemEl.remove();
                             updateColumnCount(newStatus, -1);

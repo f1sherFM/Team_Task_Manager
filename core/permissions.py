@@ -138,7 +138,13 @@ def can_delete_task(*, task, user) -> bool:
         return False
 
     created_by_id = getattr(task, "created_by_id", None)
-    return created_by_id is not None and created_by_id == user_id
+    if created_by_id is None or created_by_id != user_id:
+        return False
+
+    # A task's hard deletion is also a physical deletion of its discussion.
+    # The task creator may delete their own comments, but cannot bypass another
+    # author's comment permission (including retained soft-deleted comments).
+    return not task.comments.exclude(author_id=user_id).exists()
 
 
 def can_archive_task(*, task, user) -> bool:

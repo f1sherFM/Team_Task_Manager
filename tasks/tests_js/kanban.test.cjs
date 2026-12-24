@@ -17,7 +17,8 @@ function classes(...initial) {
     const set = new Set(initial);
     return {add: value => set.add(value), remove: value => set.delete(value), contains: value => set.has(value)};
 }
-function fixture({view = 'list', userId = '7', savedSession = storage(), multiple = false} = {}) {
+function fixture({view = 'list', userId = '7', savedSession = storage(), multiple = false,
+    localStorageOverride = null} = {}) {
     const events = {};
     const requests = [];
     const toasts = [];
@@ -64,7 +65,7 @@ function fixture({view = 'list', userId = '7', savedSession = storage(), multipl
         querySelectorAll: selector => selector === '.kanban-quick-add-form form' ? [active.form, ...(done ? [done.form] : [])] : [],
         addEventListener: (name, fn) => (events[name] ||= []).push(fn),
     };
-    const localStorage = storage({['ttm_task_view_' + userId]: view});
+    const localStorage = localStorageOverride || storage({['ttm_task_view_' + userId]: view});
     vm.runInNewContext(source, {
         document, localStorage, sessionStorage: savedSession,
         window: {location: {pathname: '/workspace/project/tasks/'},
@@ -121,6 +122,26 @@ test('initial List view and HTMX swaps never trigger another List GET', () => {
     f.emit('htmx:afterSwap', {detail: {target: f.ids['task-list-container']}});
     f.clickView('list');
     assert.equal(f.requests.length, 1);
+});
+
+test('blocked view storage preserves in-memory switching and draft recovery', () => {
+    const blocked = {
+        getItem() {throw new Error('SecurityError');},
+        setItem() {throw new Error('SecurityError');},
+    };
+    const f = fixture({localStorageOverride: blocked, savedSession: storage({
+        'ttm_quick_add:7:/workspace/project/tasks/:todo': JSON.stringify({title: 'Recovered', priority: 'high'}),
+    })});
+    f.emit('DOMContentLoaded');
+    assert.equal(f.ids['task-list-view'].classList.contains('d-none'), true);
+    assert.equal(f.title.value, 'Recovered');
+    f.clickView('list');
+    assert.equal(f.requests.length, 1);
+    f.emit('htmx:afterSwap', {detail: {target: f.ids['tasks-view-container']}});
+    assert.equal(f.ids['task-list-view'].classList.contains('d-none'), false);
+    assert.equal(f.requests.length, 1);
+    f.clickView('board');
+    assert.equal(f.ids['task-list-view'].classList.contains('d-none'), true);
 });
 
 test('expired login redirect preserves same-user draft; only committed response clears it', () => {
@@ -291,7 +312,8 @@ test('same task status writes are serialized across detached List and Board cont
 
 // Exercise the real Sortable callback and fetch promise with a small DOM model,
 // including the persistent placeholder and separate counts in all columns.
-function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag = false} = {}) {
+function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag = false,
+    fromStatus = 'todo', toStatus = 'done', isOverdue = false} = {}) {
     const ids = {};
     const events = {};
     const requests = [];
@@ -315,6 +337,10 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
     });
     const card = id => make('kanban-card-' + id, {'data-task-id': String(id), 'data-status-url': '/task/status/'}, 'kanban-card');
     const a=card(1), b=card(2), c=card(3);
+    const due = fromStatus === 'done'
+        ? make('due', {title:'Due date'}, 'text-body-secondary')
+        : make('due', {title:'Due date (Overdue!)'}, 'text-danger', 'fw-bold');
+    b.querySelector = selector => selector === '.kanban-task-due-date' ? due : null;
     ids['tasks-view-container'] = make('tasks-view-container', {'data-user-id': '7'});
     ['kanban-board-view','task-list-view','view-mode-board-btn','view-mode-list-btn'].forEach(id => ids[id] = make(id));
     ids['task-filter-form'] = {
@@ -335,11 +361,11 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
         list.querySelectorAll=function(selector) {return this.children.filter(el=>selector === '.kanban-card' && el.classList.contains('kanban-card'));};
         list.appendChild(empty);
         ids[list.id]=list;
-        let badgeText = status === 'todo' ? '3' : '0';
+        let badgeText = status === fromStatus ? '3' : '0';
         ids['column-count-'+status]={get textContent(){return badgeText;},set textContent(value){badgeText=String(value);}};
     });
-    const from = ids['kanban-cards-todo'];
-    const to = ids['kanban-cards-done'];
+    const from = ids['kanban-cards-' + fromStatus];
+    const to = ids['kanban-cards-' + toStatus];
     [a,b,c].forEach(el => from.appendChild(el));
     const title = {value: 'Overlap quick add'};
     const priority = {value: 'medium'};
@@ -370,7 +396,7 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
             requests.push({url,opts});
             return (deferDrag ? dragGate : Promise.resolve()).then(() => ({status:statusCode, ok:statusCode>=200 && statusCode<300,
                 headers:{get:()=> 'application/json'},
-                json:()=>Promise.resolve({success:true,task_id:returnedId,status:'done'}),
+                json:()=>Promise.resolve({success:true,task_id:returnedId,status:toStatus,is_overdue:isOverdue}),
                 text:()=>Promise.resolve('Rejected')}));
         },
     });
@@ -390,7 +416,7 @@ function dragFixture({statusCode = 200, returnedId = 2, filters = {}, deferDrag 
         ids['column-count-done'].textContent='1';
         for (const fn of events['htmx:afterRequest'] || []) fn({detail});
     }
-    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids,quickAddDuringMove,resolveDrag};
+    return {move,from,to,cardIds,count,requests,refreshes,toasts,b,ids,quickAddDuringMove,resolveDrag,due};
 }
 
 test('wrong response ID and stale HTTP response both roll back exact original order', async () => {
@@ -434,4 +460,23 @@ test('overlapping quick-add absolute count waits for last drag before reconcilin
     f.resolveDrag();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(f.refreshes.length,1);
+});
+
+
+test('confirmed drag updates overdue date style in both directions without extra GET', async () => {
+    const toDone = dragFixture();
+    await toDone.move();
+    assert.equal(toDone.due.classList.contains('text-danger'), false);
+    assert.equal(toDone.due.classList.contains('fw-bold'), false);
+    assert.equal(toDone.due.classList.contains('text-body-secondary'), true);
+    assert.equal(toDone.due.getAttribute('title'), 'Due date');
+    assert.equal(toDone.refreshes.length, 0);
+
+    const reopened = dragFixture({fromStatus:'done',toStatus:'todo',isOverdue:true});
+    await reopened.move();
+    assert.equal(reopened.due.classList.contains('text-danger'), true);
+    assert.equal(reopened.due.classList.contains('fw-bold'), true);
+    assert.equal(reopened.due.classList.contains('text-body-secondary'), false);
+    assert.equal(reopened.due.getAttribute('title'), 'Due date (Overdue!)');
+    assert.equal(reopened.refreshes.length, 0);
 });

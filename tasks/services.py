@@ -3,7 +3,7 @@ from itertools import groupby
 from django.db import IntegrityError, transaction
 
 from activity.services import log_activity
-from core.exceptions import DomainError
+from core.exceptions import DomainError, DomainPermissionError
 from core.permissions import (
     can_archive_task,
     can_assign_task,
@@ -62,6 +62,44 @@ def _lock_checklist_item_for_write(item: TaskChecklistItem) -> TaskChecklistItem
     return locked_item
 
 
+def _lock_tags_for_workspace(
+    *, tags: list[TaskTag], workspace_id: int, current_ids=()
+) -> list[TaskTag]:
+    """Reload requested tags and lock affected catalog rows before M2M writes.
+
+    Task writers already hold project/task locks, then acquire tags by PK.
+    Catalog deletion holds its tag lock before cascading through associations.
+    Missing old associations are harmless; missing requested tags are not.
+    """
+    requested_ids = [tag.pk for tag in tags]
+    if None in requested_ids:
+        raise DomainError("Tag no longer exists.")
+    affected_ids = set(requested_ids) | set(current_ids)
+    locked = {
+        tag.pk: tag
+        for tag in TaskTag.objects.select_for_update(of=("self",))
+        .filter(pk__in=affected_ids)
+        .order_by("pk")
+    }
+    if any(pk not in locked for pk in requested_ids):
+        raise DomainError("Tag no longer exists.")
+    selected = [locked[pk] for pk in requested_ids]
+    if any(tag.workspace_id != workspace_id for tag in selected):
+        raise DomainError("Cannot assign a tag from a different workspace.")
+    return selected
+
+
+def _lock_catalog_tag(tag: TaskTag) -> TaskTag:
+    try:
+        return (
+            TaskTag.objects.select_for_update(of=("self",))
+            .select_related("workspace")
+            .get(pk=tag.pk)
+        )
+    except TaskTag.DoesNotExist as exc:
+        raise DomainError("Tag no longer exists.") from exc
+
+
 @transaction.atomic
 def create_task(
     *,
@@ -103,9 +141,7 @@ def create_task(
         raise DomainError("Assignee must be a workspace member.")
 
     if tags:
-        for tag in tags:
-            if tag.workspace_id != project.workspace_id:
-                raise DomainError("Cannot assign a tag from a different workspace.")
+        tags = _lock_tags_for_workspace(tags=tags, workspace_id=project.workspace_id)
 
     def reserve_slug(slug: str) -> None:
         TaskUrlReservation.objects.create(url_digest=task_url_digest(project=project, slug=slug))
@@ -379,8 +415,14 @@ def delete_task(*, task: Task, actor) -> None:
     if task.project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
+    # Comment creation/deletion also takes the project and task locks above.
+    # Recheck after locking so a comment committed since the API permission check
+    # cannot be silently cascaded by a non-admin task creator.
     if not can_delete_task(task=task, user=actor):
-        raise DomainError("Only task creator or workspace admin can delete tasks.")
+        raise DomainPermissionError(
+            "Only a workspace admin or a task creator without other users' comments "
+            "can permanently delete the task. Archive it instead if discussion must be retained."
+        )
 
     # Legacy rows inserted before the reservation deployment may not have a
     # claim yet. Never release a URL even when its task is permanently deleted.
@@ -476,14 +518,7 @@ def update_task_tag(
 ) -> TaskTag:
     # The serializer may have read this instance before another writer committed.
     # Compare and audit the current row, not the caller's stale field values.
-    try:
-        tag = (
-            TaskTag.objects.select_for_update(of=("self",))
-            .select_related("workspace")
-            .get(pk=tag.pk)
-        )
-    except TaskTag.DoesNotExist as exc:
-        raise DomainError("Tag no longer exists.") from exc
+    tag = _lock_catalog_tag(tag)
     if not can_manage_tags(workspace=tag.workspace, user=actor):
         raise DomainError("Only workspace admins can manage tags.")
 
@@ -532,6 +567,8 @@ def update_task_tag(
 
 @transaction.atomic
 def delete_task_tag(*, tag: TaskTag, actor) -> None:
+    # Lock before Django's deletion collector touches association rows.
+    tag = _lock_catalog_tag(tag)
     if not can_manage_tags(workspace=tag.workspace, user=actor):
         raise DomainError("Only workspace admins can manage tags.")
 
@@ -554,9 +591,7 @@ def assign_tag_to_task(*, task: Task, tag: TaskTag, actor) -> Task:
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
-    if tag.workspace_id != task.project.workspace_id:
-        raise DomainError("Cannot assign a tag from a different workspace.")
-
+    [tag] = _lock_tags_for_workspace(tags=[tag], workspace_id=task.project.workspace_id)
     task.tags.add(tag)
     log_activity(
         workspace=task.project.workspace,
@@ -575,6 +610,7 @@ def remove_tag_from_task(*, task: Task, tag: TaskTag, actor) -> Task:
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
+    [tag] = _lock_tags_for_workspace(tags=[tag], workspace_id=task.project.workspace_id)
     task.tags.remove(tag)
     log_activity(
         workspace=task.project.workspace,
@@ -593,10 +629,14 @@ def set_task_tags(*, task: Task, tags: list[TaskTag], actor) -> Task:
     if not can_update_task(task=task, user=actor):
         raise DomainError("Permission denied to update task.")
 
-    for tag in tags:
-        if tag.workspace_id != task.project.workspace_id:
-            raise DomainError("Cannot assign a tag from a different workspace.")
-
+    # Lock both incoming and outgoing tags in one deterministic order before
+    # touching through rows. A concurrent catalog delete either wins first
+    # (a requested missing tag becomes a domain error), or waits until commit.
+    tags = _lock_tags_for_workspace(
+        tags=tags,
+        workspace_id=task.project.workspace_id,
+        current_ids=task.tags.values_list("pk", flat=True),
+    )
     task.tags.set(tags)
     log_activity(
         workspace=task.project.workspace,

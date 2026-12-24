@@ -85,6 +85,7 @@
                class="btn btn-sm btn-outline-secondary btn-clear-filters"
                hx-get="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}?clear=1"
                hx-target="#tasks-view-container"
+               hx-sync="#task-filter-form:replace"
                hx-swap="outerHTML"
                hx-push-url="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}">
                 Clear
