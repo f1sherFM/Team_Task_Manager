@@ -8,6 +8,7 @@ from core.permissions import (
     can_manage_membership,
     can_transfer_workspace_ownership,
     has_membership_role,
+    is_invitation_recipient,
 )
 from core.slugs import create_with_unique_slug
 from projects.models import Project
@@ -59,6 +60,13 @@ def create_invitation(*, workspace: Workspace, email: str, role: str, invited_by
 
 @transaction.atomic
 def accept_invitation(*, invitation: Invitation, user) -> Membership:
+    user_email = getattr(user, "email", "").strip().lower()
+    if not user_email:
+        raise DomainError("A verified email is required to accept this invitation.")
+
+    if not is_invitation_recipient(invitation=invitation, user=user):
+        raise DomainError("This invitation is intended for a different email address.")
+
     if invitation.accepted_at is not None:
         raise DomainError("Invitation has already been accepted.")
 
@@ -67,13 +75,6 @@ def accept_invitation(*, invitation: Invitation, user) -> Membership:
 
     if Membership.objects.filter(workspace=invitation.workspace, user=user).exists():
         raise DomainError("User is already a member of this workspace.")
-
-    user_email = getattr(user, "email", "").strip().lower()
-    if not user_email:
-        raise DomainError("A verified email is required to accept this invitation.")
-
-    if invitation.email.strip().lower() != user_email:
-        raise DomainError("This invitation is intended for a different email address.")
 
     membership = Membership.objects.create(
         workspace=invitation.workspace,

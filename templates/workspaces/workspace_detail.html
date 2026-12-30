@@ -51,12 +51,14 @@
                         <div class="ttm-mini-stat-value">{{ workspace.memberships.count }}</div>
                     </div>
                 </div>
-                <div class="col-md-4">
-                    <div class="ttm-mini-stat">
-                        <div class="ttm-mini-stat-label">Invitations</div>
-                        <div class="ttm-mini-stat-value">{{ workspace.invitations.count }}</div>
+                {% if can_manage_invitations %}
+                    <div class="col-md-4">
+                        <div class="ttm-mini-stat">
+                            <div class="ttm-mini-stat-label">Invitations</div>
+                            <div class="ttm-mini-stat-value">{{ invitation_count }}</div>
+                        </div>
                     </div>
-                </div>
+                {% endif %}
             </div>
         </div>
     </div>

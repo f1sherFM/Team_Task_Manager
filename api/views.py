@@ -238,7 +238,7 @@ class WorkspaceInvitationListCreateAPIView(generics.ListCreateAPIView):
         return workspace
 
     def get_queryset(self):
-        return get_workspace_invitations(self.get_workspace())
+        return get_workspace_invitations(workspace=self.get_workspace(), user=self.request.user)
 
     def get_serializer_context(self):
         context = super().get_serializer_context()

@@ -1,11 +1,16 @@
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
+from activity.models import ActivityLog
 from comments.models import Comment
 from comments.services import add_comment
+from core.exceptions import DomainError
 from core.logging_utils import context_extra, get_ttm_logger
+from core.models import DemoSeedState
 from projects.models import Project
 from projects.services import archive_project, create_project
 from tasks.models import Task, TaskPriority, TaskStatus
@@ -23,8 +28,107 @@ DEMO_USER_SPECS = (
     ("teammate", "teammate@example.com"),
 )
 DEMO_WORKSPACE_SLUG = "north-star-studio"
+DEMO_STATE_FIELDS = ("owner_user", "admin_user", "member_user")
 
 
+def _seed_conflict(message: str) -> DomainError:
+    return DomainError(
+        f"{message} No existing data was adopted as demo data. "
+        "Use an isolated, empty demo database, or review the existing fixture and back it up."
+    )
+
+
+def _load_fixture(state: DemoSeedState) -> tuple[Workspace | None, dict]:
+    """Lock provenance and its registered rows before doing any domain writes."""
+    user_ids = [getattr(state, f"{field}_id") for field in DEMO_STATE_FIELDS]
+    refs = [state.workspace_id, *user_ids]
+    if all(ref is None for ref in refs):
+        return None, {}
+    if any(ref is None for ref in refs) or len(set(user_ids)) != len(user_ids):
+        raise _seed_conflict("The registered demo fixture is incomplete.")
+
+    workspace = Workspace.objects.select_for_update().filter(pk=state.workspace_id).first()
+    locked_users = {
+        user.pk: user
+        for user in User.objects.select_for_update().filter(pk__in=user_ids).order_by("pk")
+    }
+    if workspace is None or len(locked_users) != len(user_ids):
+        raise _seed_conflict("The registered demo fixture no longer exists.")
+    users = {
+        username: locked_users[user_id]
+        for (username, _), user_id in zip(DEMO_USER_SPECS, user_ids, strict=True)
+    }
+    if workspace.slug != DEMO_WORKSPACE_SLUG or workspace.owner_id != users["demo_ui"].pk:
+        raise _seed_conflict("The registered demo workspace has changed identity or owner.")
+    return workspace, users
+
+
+def _check_fixture_identity(workspace: Workspace | None, users: dict) -> None:
+    matching_workspaces = Workspace.objects.filter(slug=DEMO_WORKSPACE_SLUG)
+    if workspace is not None:
+        matching_workspaces = matching_workspaces.exclude(pk=workspace.pk)
+    if matching_workspaces.exists():
+        raise _seed_conflict("The demo workspace name is already in use.")
+
+    external_invites = Invitation.objects.all()
+    if workspace is not None:
+        external_invites = external_invites.exclude(workspace=workspace)
+
+    for username, email in DEMO_USER_SPECS:
+        # Even a fresh demo account must not take over a reserved email with
+        # an invitation history in another workspace.
+        if external_invites.filter(email__iexact=email).exists():
+            raise _seed_conflict("A reserved demo email is associated with another workspace.")
+        candidates = User.objects.filter(Q(username__iexact=username) | Q(email__iexact=email))
+        user = users.get(username)
+        if user is not None:
+            if user.username != username or user.email != email:
+                raise _seed_conflict("A registered demo user's identity has changed.")
+            if (
+                user.is_staff or user.is_superuser or user.groups.exists()
+                or user.user_permissions.exists()
+            ):
+                raise _seed_conflict("A registered demo user has administrative privileges.")
+            candidates = candidates.exclude(pk=user.pk)
+        if candidates.exists():
+            raise _seed_conflict("A reserved demo username or email is already in use.")
+
+
+def _check_fixture_isolation(workspace: Workspace, users: dict) -> None:
+    """Refuse refresh or reset if the registered fixture now intersects real data."""
+    user_ids = [user.pk for user in users.values()]
+    # Removing a demo user must not cascade, clear, or rewrite records in a
+    # different workspace, and changing its credentials must not grant access
+    # to any such workspace. Cover current and retained historical relations.
+    outside_refs = (
+        Workspace.objects.filter(owner_id__in=user_ids).exclude(pk=workspace.pk),
+        Membership.objects.filter(user_id__in=user_ids).exclude(workspace=workspace),
+        Project.objects.filter(created_by_id__in=user_ids).exclude(workspace=workspace),
+        Task.objects.filter(Q(created_by_id__in=user_ids) | Q(assignee_id__in=user_ids))
+        .exclude(project__workspace=workspace),
+        Comment.objects.filter(author_id__in=user_ids).exclude(task__project__workspace=workspace),
+        Invitation.objects.filter(invited_by_id__in=user_ids).exclude(workspace=workspace),
+        ActivityLog.objects.filter(actor_id__in=user_ids).exclude(workspace=workspace),
+    )
+    if any(query.exists() for query in outside_refs):
+        raise _seed_conflict("A registered demo user is connected to another workspace.")
+
+    foreign_refs = (
+        Membership.objects.filter(workspace=workspace).exclude(user_id__in=user_ids),
+        Project.objects.filter(workspace=workspace).exclude(created_by_id__in=user_ids),
+        Task.objects.filter(project__workspace=workspace).exclude(created_by_id__in=user_ids),
+        Task.objects.filter(project__workspace=workspace, assignee__isnull=False)
+        .exclude(assignee_id__in=user_ids),
+        Comment.objects.filter(task__project__workspace=workspace).exclude(author_id__in=user_ids),
+        Invitation.objects.filter(workspace=workspace).exclude(invited_by_id__in=user_ids),
+        ActivityLog.objects.filter(workspace=workspace, actor__isnull=False)
+        .exclude(actor_id__in=user_ids),
+    )
+    if any(query.exists() for query in foreign_refs):
+        raise _seed_conflict("The registered demo workspace contains another user's data.")
+
+
+@transaction.atomic
 def seed_demo_data(*, password: str = DEFAULT_DEMO_PASSWORD, reset: bool = False) -> dict:
     summary = {
         "users": 0,
@@ -36,10 +140,29 @@ def seed_demo_data(*, password: str = DEFAULT_DEMO_PASSWORD, reset: bool = False
         "invitations": 0,
         "reset": 0,
     }
+    state, _ = DemoSeedState.objects.select_for_update().get_or_create(pk=1)
+    workspace, users = _load_fixture(state)
+    _check_fixture_identity(workspace, users)
+    if workspace is not None:
+        _check_fixture_isolation(workspace, users)
+
     if reset:
-        reset_demo_data(summary=summary)
-    users = ensure_demo_users(password=password, summary=summary)
-    workspace = ensure_demo_workspace(users=users, summary=summary)
+        if workspace is not None:
+            delete_workspace(workspace=workspace, actor=users["demo_ui"])
+            User.objects.filter(pk__in=[user.pk for user in users.values()]).delete()
+        workspace, users = None, {}
+        summary["reset"] = 1
+
+    users = ensure_demo_users(users=users, password=password, summary=summary)
+    if workspace is None:
+        workspace = create_workspace(owner=users["demo_ui"], name="North Star Studio")
+        if workspace.slug != DEMO_WORKSPACE_SLUG:
+            raise _seed_conflict("The demo workspace name was concurrently claimed.")
+        summary["workspace"] += 1
+        state.workspace = workspace
+        for field, (username, _) in zip(DEMO_STATE_FIELDS, DEMO_USER_SPECS, strict=True):
+            setattr(state, field, users[username])
+        state.save(update_fields=["workspace", *DEMO_STATE_FIELDS])
     ensure_demo_memberships(workspace=workspace, users=users, summary=summary)
     ensure_demo_projects(workspace=workspace, users=users, summary=summary)
     ensure_demo_invitation(workspace=workspace, invited_by=users["demo_ui"], summary=summary)
@@ -59,39 +182,19 @@ def seed_demo_data(*, password: str = DEFAULT_DEMO_PASSWORD, reset: bool = False
     }
 
 
-def reset_demo_data(*, summary: dict) -> None:
-    workspace = Workspace.objects.filter(slug=DEMO_WORKSPACE_SLUG).select_related("owner").first()
-    if workspace is not None:
-        delete_workspace(workspace=workspace, actor=workspace.owner)
-
-    usernames = [username for username, _ in DEMO_USER_SPECS]
-    User.objects.filter(username__in=usernames).delete()
-    summary["reset"] = 1
-
-
-def ensure_demo_users(*, password: str, summary: dict) -> dict[str, User]:
-    users: dict[str, User] = {}
+def ensure_demo_users(*, users: dict, password: str, summary: dict) -> dict:
     for username, email in DEMO_USER_SPECS:
-        user, created = User.objects.get_or_create(
-            username=username,
-            defaults={"email": email},
-        )
-        if user.email != email:
-            user.email = email
-        user.set_password(password)
-        user.save(update_fields=["email", "password"])
-        if created:
+        user = users.get(username)
+        if user is None:
+            # Never adopt an existing row; a concurrent username collision
+            # aborts the surrounding transaction.
+            user = User.objects.create_user(username=username, email=email, password=password)
             summary["users"] += 1
+        else:
+            user.set_password(password)
+            user.save(update_fields=["password"])
         users[username] = user
     return users
-
-
-def ensure_demo_workspace(*, users: dict[str, User], summary: dict) -> Workspace:
-    workspace = Workspace.objects.filter(slug=DEMO_WORKSPACE_SLUG).first()
-    if workspace is None:
-        workspace = create_workspace(owner=users["demo_ui"], name="North Star Studio")
-        summary["workspace"] += 1
-    return workspace
 
 
 def ensure_demo_memberships(*, workspace: Workspace, users: dict[str, User], summary: dict) -> None:

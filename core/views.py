@@ -10,8 +10,7 @@ from core.selectors import get_home_dashboard
 from projects.selectors import get_user_projects
 from tasks.models import TaskPriority, TaskStatus
 from tasks.selectors import get_user_tasks
-from workspaces.models import Invitation
-from workspaces.selectors import get_user_workspaces
+from workspaces.selectors import get_user_managed_invitations, get_user_workspaces
 
 
 class HomeView(TemplateView):
@@ -45,9 +44,7 @@ class EcosystemSummaryView(LoginRequiredMixin, View):
             get_user_tasks(request.user).filter(is_archived=False).exclude(status=TaskStatus.DONE)
         )
         overdue_tasks = open_tasks.filter(due_date__lt=today)
-        user_invites = Invitation.objects.filter(
-            workspace__in=user_workspaces, accepted_at__isnull=True
-        )
+        user_invites = get_user_managed_invitations(request.user).filter(accepted_at__isnull=True)
         latest_tasks = open_tasks.prefetch_related(None).order_by("-updated_at", "-created_at")[:3]
 
         return JsonResponse(
