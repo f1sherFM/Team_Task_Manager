@@ -5,7 +5,8 @@ from django.utils.dateparse import parse_date
 from activity.models import ActivityLog
 from projects.models import Project
 from tasks.models import Task
-from workspaces.models import Invitation, Workspace
+from workspaces.models import Workspace
+from workspaces.selectors import get_user_managed_invitations
 
 
 def get_home_dashboard(*, user) -> dict:
@@ -40,11 +41,7 @@ def get_home_dashboard(*, user) -> dict:
         .order_by("-created_at")
     )
     invitation_queryset = (
-        Invitation.objects.filter(
-            workspace__memberships__user=user,
-            accepted_at__isnull=True,
-        )
-        .select_related("workspace", "invited_by")
+        get_user_managed_invitations(user).filter(accepted_at__isnull=True)
         .distinct()
         .order_by("expires_at")
     )

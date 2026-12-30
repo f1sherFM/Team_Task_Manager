@@ -22,11 +22,15 @@ def can_view_workspace(*, workspace, user) -> bool:
     return get_workspace_membership(workspace=workspace, user=user) is not None
 
 
-def can_manage_workspace(*, workspace, user) -> bool:
+def workspace_manager_roles() -> tuple[str, ...]:
     from workspaces.models import MembershipRole
 
+    return (MembershipRole.OWNER, MembershipRole.ADMIN)
+
+
+def can_manage_workspace(*, workspace, user) -> bool:
     membership = get_workspace_membership(workspace=workspace, user=user)
-    return has_membership_role(membership, MembershipRole.OWNER, MembershipRole.ADMIN)
+    return has_membership_role(membership, *workspace_manager_roles())
 
 
 def can_create_project(*, workspace, user) -> bool:
@@ -35,6 +39,20 @@ def can_create_project(*, workspace, user) -> bool:
 
 def can_manage_invitations(*, workspace, user) -> bool:
     return can_manage_workspace(workspace=workspace, user=user)
+
+
+def is_invitation_recipient(*, invitation, user) -> bool:
+    if not is_authenticated(user):
+        return False
+
+    email = getattr(user, "email", "").strip().lower()
+    return bool(email and email == invitation.email.strip().lower())
+
+
+def can_view_invitation(*, invitation, user) -> bool:
+    return is_invitation_recipient(invitation=invitation, user=user) or can_manage_invitations(
+        workspace=invitation.workspace, user=user
+    )
 
 
 def can_transfer_workspace_ownership(*, workspace, user) -> bool:

@@ -77,46 +77,43 @@
         </div>
 
         <div class="col-lg-5">
-            <div class="card border-0 shadow-sm mb-4">
-                <div class="card-body">
-                    <h2 class="h5 mb-3">Pending invitations</h2>
-                    <div class="d-grid gap-3">
-                        {% for invitation in invitations %}
-                            <div class="border rounded-3 p-3">
-                                <div class="fw-medium">{{ invitation.email }}</div>
-                                <div class="small text-body-secondary mb-2">
-                                    {{ invitation.get_role_display }} invited by {{ invitation.invited_by.username }}
-                                </div>
-                                <div class="small text-body-secondary">
-                                    {% if invitation.accepted_at %}
-                                        Accepted {{ invitation.accepted_at|date:"M j, Y H:i" }}
-                                    {% else %}
-                                        Expires {{ invitation.expires_at|date:"M j, Y H:i" }}
-                                    {% endif %}
-                                </div>
-                                {% if not invitation.accepted_at %}
-                                    <div class="small mt-2">
-                                        Accept link:
-                                        <a href="{% url 'invitation-accept' token=invitation.token %}">
-                                            {% url 'invitation-accept' token=invitation.token %}
-                                        </a>
+            {% if can_manage_invitations %}
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-body">
+                        <h2 class="h5 mb-3">Pending invitations</h2>
+                        <div class="d-grid gap-3">
+                            {% for invitation in invitations %}
+                                <div class="border rounded-3 p-3">
+                                    <div class="fw-medium">{{ invitation.email }}</div>
+                                    <div class="small text-body-secondary mb-2">
+                                        {{ invitation.get_role_display }} invited by {{ invitation.invited_by.username }}
                                     </div>
-                                    {% if can_manage_invitations %}
+                                    <div class="small text-body-secondary">
+                                        {% if invitation.accepted_at %}
+                                            Accepted {{ invitation.accepted_at|date:"M j, Y H:i" }}
+                                        {% else %}
+                                            Expires {{ invitation.expires_at|date:"M j, Y H:i" }}
+                                        {% endif %}
+                                    </div>
+                                    {% if not invitation.accepted_at %}
+                                        <div class="small mt-2">
+                                            Accept link:
+                                            <a href="{% url 'invitation-accept' token=invitation.token %}">
+                                                {% url 'invitation-accept' token=invitation.token %}
+                                            </a>
+                                        </div>
                                         <form method="post" action="{% url 'workspace-invitation-revoke' slug=workspace.slug invitation_id=invitation.id %}" class="mt-3">
                                             {% csrf_token %}
                                             <button type="submit" class="btn btn-sm btn-outline-danger">Revoke invitation</button>
                                         </form>
                                     {% endif %}
-                                {% endif %}
-                            </div>
-                        {% empty %}
-                            <div class="text-body-secondary">No invitations yet.</div>
-                        {% endfor %}
+                                </div>
+                            {% empty %}
+                                <div class="text-body-secondary">No invitations yet.</div>
+                            {% endfor %}
+                        </div>
                     </div>
                 </div>
-            </div>
-
-            {% if can_manage_invitations %}
                 <div class="card border-0 shadow-sm">
                     <div class="card-body">
                         <h2 class="h5 mb-3">Invite teammate</h2>

@@ -240,7 +240,21 @@ Windows-friendly helper scripts in the repository root:
 
 Useful variants:
 
-- `seed_ttm_demo.cmd --reset`: rebuild demo users and workspace from scratch
+- `seed_ttm_demo.cmd --reset`: rebuild the registered demo users and workspace from scratch
+
+Run demo generation only in an isolated local demo database. The generator records
+the exact IDs that it creates and refreshes/deletes only that registered fixture.
+It refuses to take over existing accounts or workspaces on matching names or
+emails (including invitation history in another workspace), and refuses to
+refresh/reset a fixture linked to other workspaces or
+other users.
+
+After upgrading an older database, the new provenance table starts empty.
+Previous demo-looking records are **not** automatically registered; their
+identity cannot be established safely from names or contents. Back up the old
+database and use a separate empty demo database for fresh seeding (or perform a
+carefully reviewed, explicit data migration by the database owner). The command
+will fail without modifying data on an ambiguous or incomplete fixture.
 
 ## Deployment
 

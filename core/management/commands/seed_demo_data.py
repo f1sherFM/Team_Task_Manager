@@ -20,7 +20,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset",
             action="store_true",
-            help="Delete existing demo workspace/users before reseeding.",
+            help="Delete the registered demo workspace/users before reseeding.",
         )
 
     def handle(self, *args, **options):

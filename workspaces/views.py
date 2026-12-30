@@ -11,6 +11,7 @@ from core.permissions import (
     can_manage_invitations,
     can_manage_membership,
     can_transfer_workspace_ownership,
+    can_view_invitation,
 )
 from workspaces.forms import (
     InvitationCreateForm,
@@ -88,6 +89,12 @@ class WorkspaceDetailView(WorkspaceAccessMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["workspace"] = self.workspace
+        context["can_manage_invitations"] = can_manage_invitations(
+            workspace=self.workspace, user=self.request.user
+        )
+        context["invitation_count"] = get_workspace_invitations(
+            workspace=self.workspace, user=self.request.user
+        ).count()
         return context
 
 
@@ -99,7 +106,9 @@ class WorkspaceMembersView(WorkspaceAccessMixin, FormView):
         context = super().get_context_data(**kwargs)
         context["workspace"] = self.workspace
         context["memberships"] = get_workspace_members(self.workspace)
-        context["invitations"] = get_workspace_invitations(self.workspace)
+        context["invitations"] = get_workspace_invitations(
+            workspace=self.workspace, user=self.request.user
+        )
         context["manageable_membership_ids"] = {
             membership.id
             for membership in context["memberships"]
@@ -219,10 +228,14 @@ class InvitationAcceptView(LoginRequiredMixin, TemplateView):
     invitation = None
 
     def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         try:
             self.invitation = get_invitation_by_token(token=kwargs["token"])
         except Invitation.DoesNotExist as exc:
             raise Http404("Invitation not found.") from exc
+        if not can_view_invitation(invitation=self.invitation, user=request.user):
+            raise Http404("Invitation not found.")
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
