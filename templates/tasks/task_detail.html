@@ -3,7 +3,7 @@
 {% block title %}{{ task.title }} | Team Task Manager{% endblock %}
 
 {% block content %}
-<section class="py-2">
+<section class="py-2"><nav class="ttm-crumbs" aria-label="Task breadcrumb"><a href="{% url 'workspace-detail' slug=task.project.workspace.slug %}">{{ task.project.workspace.name }}</a><span aria-hidden="true">/</span><a href="{% url 'project-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug %}">{{ task.project.name }}</a><span aria-hidden="true">/</span><a href="{% url 'project-task-list' workspace_slug=task.project.workspace.slug project_slug=task.project.slug %}">Tasks</a><span aria-hidden="true">/</span><span aria-current="page">Task details</span></nav>
     <div class="row g-4">
         <div class="col-lg-8">
             <div class="card border-0 shadow-sm mb-4">
@@ -12,7 +12,7 @@
                         <div>
                             <p class="text-uppercase small fw-semibold text-primary mb-2">Task</p>
                             <h1 class="mb-2">{{ task.title }}</h1>
-                            <p class="text-body-secondary mb-0">{{ task.description|default:"No description." }}</p>
+                            <p class="text-body-secondary mb-0" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ task.description|default:"No description." }}</p>
                         </div>
                         <div>
                             {% if can_edit_task %}
@@ -26,7 +26,7 @@
                     {% if task.tags.all %}
                         <div class="d-flex flex-wrap gap-1 mb-4">
                             {% for tag in task.tags.all %}
-                                <span class="badge rounded-pill" style="background-color: {{ tag.color }}; color: #fff; font-size: 0.8rem;">
+                                <span class="ttm-tag"><span class="ttm-tag-dot" style="background-color: {{ tag.color }}" aria-hidden="true"></span>
                                     {{ tag.name }}
                                 </span>
                             {% endfor %}
@@ -96,6 +96,7 @@
                         </div>
                     {% endfor %}
                 </div>
+                <div class="mt-3">{% include "comments/partials/comment_form.html" with task=task comment_form=comment_form %}</div>
             </section>
         </div>
 
@@ -114,7 +115,6 @@
                 </div>
             </div>
 
-            {% include "comments/partials/comment_form.html" with task=task comment_form=comment_form %}
         </div>
     </div>
 </section>

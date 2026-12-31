@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - develop/ttm-2.0
+      - dev/2.0
   pull_request:
 
 jobs:

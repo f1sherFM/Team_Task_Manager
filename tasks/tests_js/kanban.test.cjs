@@ -24,7 +24,7 @@ function fixture({view = 'list', userId = '7', projectId = '31', savedSession = 
     const toasts = [];
     const refreshes = [];
     const ids = {};
-    const bare = (id, ...classNames) => ({id, classList: classes(...classNames), closest: () => null});
+    const bare = (id, ...classNames) => ({id, classList: classes(...classNames), closest: () => null, setAttribute(name, value) { this[name] = value; }});
     ids['tasks-view-container'] = {...bare('tasks-view-container'),
         getAttribute: name => ({'data-user-id':userId, 'data-project-id':projectId}[name] ?? null)};
     ids['task-list-view'] = bare('task-list-view', 'd-none');
@@ -139,6 +139,8 @@ test('settling id-matched server classes cannot override the selected List view'
     assert.equal(f.ids['task-list-view'].classList.contains('d-none'), false);
     assert.equal(f.ids['view-mode-list-btn'].classList.contains('active'), true);
     assert.equal(f.ids['view-mode-board-btn'].classList.contains('active'), false);
+    assert.equal(f.ids['view-mode-list-btn']['aria-pressed'], 'true');
+    assert.equal(f.ids['view-mode-board-btn']['aria-pressed'], 'false');
     assert.equal(f.requests.length, 0);
 });
 

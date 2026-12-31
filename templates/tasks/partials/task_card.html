@@ -1,3 +1,4 @@
+{% load core_tags %}
 <div class="col-md-6" id="task-card-{{ task.id }}">
     <div class="card border-0 shadow-sm h-100 {% if task.is_archived %}opacity-75 bg-light{% endif %}">
         <div class="card-body d-flex flex-column">
@@ -19,7 +20,7 @@
             {% if task.tags.all %}
                 <div class="d-flex flex-wrap gap-1 mb-2">
                     {% for tag in task.tags.all %}
-                        <span class="badge rounded-pill" style="background-color: {{ tag.color }}; color: #fff; font-size: 0.72rem;">
+                        <span class="ttm-tag"><span class="ttm-tag-dot" style="background-color: {{ tag.color }}" aria-hidden="true"></span>
                             {{ tag.name }}
                         </span>
                     {% endfor %}
@@ -29,14 +30,16 @@
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 {% include "tasks/partials/task_status_dropdown.html" with task=task can_change_status=can_change_status status_context="list" %}
                 <span class="badge text-bg-light border text-secondary">{{ task.assignee.username|default:"Unassigned" }}</span>
-                {% if task.checklist_items.all %}
+                {% with progress=task|checklist_progress %}
+                {% if progress %}
                     <span class="badge text-bg-light border text-muted small" title="Checklist progress">
-                        &#9745; {{ task.checklist_items.all|length }}
+                        Checklist {{ progress }}
                     </span>
                 {% endif %}
+                {% endwith %}
                 {% if task.due_date %}
-                    <span class="small text-body-secondary ms-auto" title="Due date">
-                        {{ task.due_date|date:"M j" }}
+                    <span class="small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" title="Due date">
+                        {% if task|is_task_overdue %}Overdue · {% else %}Due {% endif %}{{ task.due_date|date:"M j" }}
                     </span>
                 {% endif %}
             </div>

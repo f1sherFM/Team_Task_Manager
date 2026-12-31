@@ -68,6 +68,17 @@
                     </li>
                 </ul>
             </div>
+            <noscript>
+                <form method="post" action="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}" class="d-flex flex-wrap gap-1 align-items-center">
+                    {% csrf_token %}<input type="hidden" name="task_id" value="{{ task.id }}">
+                    <select class="form-select form-select-sm" name="status" aria-label="Status for {{ task.title }}">
+                        <option value="todo" {% if task.status == 'todo' %}selected{% endif %}>To Do</option>
+                        <option value="in_progress" {% if task.status == 'in_progress' %}selected{% endif %}>In Progress</option>
+                        <option value="done" {% if task.status == 'done' %}selected{% endif %}>Done</option>
+                    </select>
+                    <button class="btn btn-outline-primary btn-sm" type="submit">Update status</button>
+                </form>
+            </noscript>
         {% else %}
             {% if task.status == "done" %}
                 <span class="badge text-bg-success">Done</span>

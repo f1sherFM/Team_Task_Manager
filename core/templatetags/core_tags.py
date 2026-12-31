@@ -38,7 +38,7 @@ def checklist_progress(task):
 
 @register.filter
 def is_task_overdue(task):
-    if not getattr(task, "due_date", None):
+    if getattr(task, "is_archived", False) or not getattr(task, "due_date", None):
         return False
     return task.due_date < timezone.localdate() and task.status != "done"
 
@@ -75,3 +75,8 @@ def can_user_drag_task_cached(context, task):
     return can_change_task_status_for_membership(
         task=task, user=request.user, membership=cache[key]
     )
+
+
+@register.filter
+def action_label(action):
+    return str(action).replace("_", " ").capitalize()

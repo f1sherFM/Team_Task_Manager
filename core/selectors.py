@@ -58,6 +58,9 @@ def get_home_dashboard(*, user) -> dict:
         "overdue_task_count": task_queryset.filter(
             due_date__lt=today,
         ).exclude(status="done").count(),
+        "overdue_tasks": task_queryset.filter(
+            due_date__lt=today,
+        ).exclude(status="done")[:5],
         "due_soon_tasks": task_queryset.filter(
             due_date__isnull=False,
             due_date__gte=today,

@@ -47,7 +47,7 @@
                                             <div class="d-flex flex-wrap justify-content-end gap-2">
                                                 <form method="post" action="{% url 'workspace-membership-role-update' slug=workspace.slug membership_id=membership.id %}" class="d-flex gap-2">
                                                     {% csrf_token %}
-                                                    <select name="role" class="form-select form-select-sm">
+                                                    <select name="role" class="form-select form-select-sm" aria-label="Role for {{ membership.user.username }}">
                                                         <option value="admin" {% if membership.role == "admin" %}selected{% endif %}>Admin</option>
                                                         <option value="member" {% if membership.role == "member" %}selected{% endif %}>Member</option>
                                                     </select>
@@ -80,6 +80,16 @@
             {% if can_manage_invitations %}
                 <div class="card border-0 shadow-sm mb-4">
                     <div class="card-body">
+                        <h2 class="h5 mb-3">Invite teammate</h2>
+                        <form method="post" class="ttm-form">
+                            {% csrf_token %}
+                            {{ form.as_p }}
+                            <button type="submit" class="btn btn-primary">Send invite</button>
+                        </form>
+                    </div>
+                </div>
+                <div class="card border-0 shadow-sm mb-4">
+                    <div class="card-body">
                         <h2 class="h5 mb-3">Invitation history</h2>
                         <div class="d-grid gap-3">
                             {% for invitation in invitations %}
@@ -100,7 +110,7 @@
                                         {% endif %}
                                     </div>
                                     {% if invitation.state == "pending" %}
-                                        <div class="small mt-2">
+                                        <div class="small mt-2 ttm-wrap">
                                             Accept link:
                                             <a href="{% url 'invitation-accept' token=invitation.token %}">
                                                 {% url 'invitation-accept' token=invitation.token %}
@@ -116,16 +126,6 @@
                                 <div class="text-body-secondary">No invitations yet.</div>
                             {% endfor %}
                         </div>
-                    </div>
-                </div>
-                <div class="card border-0 shadow-sm">
-                    <div class="card-body">
-                        <h2 class="h5 mb-3">Invite teammate</h2>
-                        <form method="post" class="ttm-form">
-                            {% csrf_token %}
-                            {{ form.as_p }}
-                            <button type="submit" class="btn btn-primary">Send invite</button>
-                        </form>
                     </div>
                 </div>
             {% endif %}

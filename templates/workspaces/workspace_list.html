@@ -18,7 +18,7 @@
                 <div class="card border-0 shadow-sm h-100">
                     <div class="card-body d-flex flex-column">
                         <h2 class="h5 card-title mb-2">{{ workspace.name }}</h2>
-                        <p class="text-body-secondary small mb-4">Slug: <code>{{ workspace.slug }}</code></p>
+                        <p class="text-body-secondary small mb-4">Owned by {{ workspace.owner.username }}</p>
                         <a class="btn btn-outline-primary mt-auto" href="{% url 'workspace-detail' slug=workspace.slug %}">Open workspace</a>
                     </div>
                 </div>

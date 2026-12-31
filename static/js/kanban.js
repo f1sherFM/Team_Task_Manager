@@ -83,8 +83,8 @@
             var switchingFromBoard = listView && listView.classList.contains('d-none');
             if (boardView) boardView.classList.add('d-none');
             if (listView) listView.classList.remove('d-none');
-            if (boardBtn) boardBtn.classList.remove('active');
-            if (listBtn) listBtn.classList.add('active');
+            if (boardBtn) { boardBtn.classList.remove('active'); boardBtn.setAttribute('aria-pressed', 'false'); }
+            if (listBtn) { listBtn.classList.add('active'); listBtn.setAttribute('aria-pressed', 'true'); }
 
             // Initial and swapped content is already rendered by the server.
             // Refresh only for an explicit Board -> List transition, not after swaps.
@@ -92,8 +92,8 @@
         } else {
             if (boardView) boardView.classList.remove('d-none');
             if (listView) listView.classList.add('d-none');
-            if (boardBtn) boardBtn.classList.add('active');
-            if (listBtn) listBtn.classList.remove('active');
+            if (boardBtn) { boardBtn.classList.add('active'); boardBtn.setAttribute('aria-pressed', 'true'); }
+            if (listBtn) { listBtn.classList.remove('active'); listBtn.setAttribute('aria-pressed', 'false'); }
         }
     }
 
@@ -614,6 +614,8 @@
                 var draft = JSON.parse(sessionStorage.getItem(key) || 'null');
                 if (draft) {
                     showListDraft(form, draft);
+                    var panel = document.getElementById('task-create-panel');
+                    if (panel) panel.open = true;
                     sessionStorage.removeItem(key);
                 }
             } catch (e) { /* storage disabled */ }
@@ -636,7 +638,8 @@
         boardDrafts.clear();
         var form = listForm();
         var key = listDraftKey();
-        listDraft = form && key ? {key: key, fields: readListDraft(form)} : null;
+        var panel = document.getElementById('task-create-panel');
+        listDraft = form && key ? {key: key, fields: readListDraft(form), open: Boolean(panel && panel.open)} : null;
         document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
             var key = draftKey(form);
             var draft = readQuickAddDraft(form);
@@ -651,6 +654,8 @@
         var form = listForm();
         if (form && listDraft && listDraft.key === listDraftKey()) {
             showListDraft(form, listDraft.fields);
+            var panel = document.getElementById('task-create-panel');
+            if (panel && listDraft.open) panel.open = true;
         }
         listDraft = null;
         document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
@@ -703,6 +708,7 @@
         }
 
         confirmBoardWrite();
+        syncTaskResultCount();
         // The source form may have disappeared in an outer board swap. Clear the
         // replacement only if it still contains the acknowledged title AND priority.
         var form = liveQuickAddForm(pending);
@@ -777,12 +783,28 @@
         return true;
     }
 
+    // Column totals are authoritative server-rendered counters (including OOB
+    // updates after quick-create). Reconcile the overview without a new GET.
+    function syncTaskResultCount() {
+        var result = document.getElementById('task-result-count');
+        if (!result) return;
+        var counts = ['todo', 'in_progress', 'done'].map(function (status) {
+            var badge = document.getElementById('column-count-' + status);
+            return badge ? Number(badge.textContent.trim()) : NaN;
+        });
+        if (counts.some(function (count) { return !Number.isInteger(count) || count < 0; })) return;
+        var total = counts.reduce(function (a, b) { return a + b; }, 0);
+        var text = total + (total === 1 ? ' task found' : ' tasks found');
+        if (result.textContent !== text) result.textContent = text;
+    }
+
     // 4. Main Init
     function initKanban() {
         applyViewPreference();
         initSortable();
         checkEmptyPlaceholders();
         checkAndDeduplicateCards();
+        syncTaskResultCount();
     }
 
     // Global event listeners
@@ -814,6 +836,7 @@
         var target = evt.detail.target;
         if (!target || target.id !== 'tasks-view-container') return;
         applyViewPreference();
+        syncTaskResultCount();
         document.querySelectorAll('.kanban-quick-add-form form').forEach(function (form) {
             if (!openingDraftForms.has(form)) return;
             openingDraftForms.delete(form);

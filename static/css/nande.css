@@ -1,0 +1,188 @@
+/* NANDE 2.0 — shared design contract.
+   Keep this file byte-identical across the four applications.
+   Load after the local stylesheet; define the three accent tokens locally. */
+:root {
+    --nande-canvas: #f5f6f8;
+    --nande-surface: #fff;
+    --nande-surface-alt: #eef1f4;
+    --nande-ink: #18212f;
+    --nande-muted: #536171;
+    --nande-line: #d8dfe6;
+    --nande-control-line: #8492a2;
+    --nande-nav: #18212f;
+    --nande-nav-text: #e5eaf0;
+    --nande-mark: #5eead4;
+    --nande-success: #166534;
+    --nande-success-bg: #eaf6ed;
+    --nande-warning: #92400e;
+    --nande-warning-bg: #fff3dc;
+    --nande-danger: #b91c1c;
+    --nande-danger-bg: #fff0ee;
+    --nande-radius: 10px;
+    --nande-radius-sm: 6px;
+    --nande-shadow: 0 12px 32px rgb(24 33 47 / .08);
+    --nande-space-1: 4px;
+    --nande-space-2: 8px;
+    --nande-space-3: 12px;
+    --nande-space-4: 16px;
+    --nande-space-6: 24px;
+    --nande-space-8: 32px;
+    --nande-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --nande-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Shared full-bleed app switcher. Inner border is a shadow to keep 60px height. */
+.ecosystem-switcher {
+    box-sizing: border-box;
+    position: sticky;
+    top: 0;
+    z-index: var(--nande-switcher-z, 40);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-direction: row;
+    gap: 12px;
+    min-height: 60px;
+    margin: 0;
+    padding: 8px max(16px, calc((100% - 1440px) / 2));
+    border: 0;
+    border-radius: 0;
+    background: var(--nande-nav);
+    color: var(--nande-nav-text);
+    box-shadow: inset 0 -1px 0 #344153;
+    backdrop-filter: none;
+    font: 600 .875rem / 1.35 var(--nande-font);
+}
+
+.ecosystem-switcher__brand {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    min-width: 44px;
+    color: var(--nande-nav-text);
+    font: 750 .875rem / 1.35 var(--nande-font);
+    letter-spacing: .06em;
+    text-decoration: none;
+}
+
+.ecosystem-switcher__brand:hover {
+    color: #fff;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+}
+
+.ecosystem-switcher__mark {
+    flex: 0 0 11px;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--nande-mark);
+    box-shadow: 0 0 0 3px rgb(94 234 212 / .12);
+}
+
+.ecosystem-switcher__apps {
+    display: inline-flex;
+    align-items: stretch;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+    overflow: visible;
+}
+
+.ecosystem-switcher__app {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--nande-radius-sm);
+    color: var(--nande-nav-text);
+    font: 600 .875rem / 1.35 var(--nande-font);
+    text-align: center;
+    white-space: nowrap;
+    text-decoration: none;
+}
+
+.ecosystem-switcher__app:hover {
+    background: #344153;
+    color: #fff;
+    text-decoration: none;
+}
+
+.ecosystem-switcher__app[aria-current="page"] {
+    background: #fff;
+    color: var(--nande-ink);
+    border-color: #fff;
+    box-shadow: inset 0 -3px 0 var(--nande-mark);
+}
+
+.ecosystem-switcher__brand:focus-visible,
+.ecosystem-switcher__app:focus-visible {
+    outline: 3px solid var(--nande-mark);
+    outline-offset: 2px;
+}
+
+/* Include a localized .nande-skip-link before navigation in the base template.
+   Its target must be id="main-content" on the primary main landmark. */
+.nande-skip-link {
+    position: absolute;
+    top: 8px;
+    left: 16px;
+    z-index: 1090;
+    padding: 12px 16px;
+    border-radius: var(--nande-radius-sm);
+    background: var(--nande-surface);
+    color: var(--nande-ink);
+    font: 650 .875rem / 1.35 var(--nande-font);
+    transform: translateY(calc(-100% - 16px));
+}
+
+.nande-skip-link:focus {
+    transform: none;
+    outline: 3px solid var(--nande-accent, #294fbd);
+    outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+    .ecosystem-switcher {
+        position: static;
+        align-items: stretch;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 16px 12px;
+    }
+
+    .ecosystem-switcher__brand {
+        align-self: flex-start;
+    }
+
+    .ecosystem-switcher__apps {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+        width: 100%;
+        overflow: visible;
+    }
+
+    .ecosystem-switcher__app {
+        width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+}
+
+@media (forced-colors: active) {
+    .ecosystem-switcher__app[aria-current="page"] {
+        border-color: Highlight;
+    }
+    .ecosystem-switcher__mark {
+        border: 1px solid CanvasText;
+    }
+}

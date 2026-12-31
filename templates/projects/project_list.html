@@ -49,7 +49,7 @@
                                     <td colspan="3" class="text-center py-5">
                                         <div class="text-body-secondary mb-3">No projects in this workspace.</div>
                                         {% if can_create_project %}
-                                            <button type="button" class="btn btn-sm btn-outline-primary" disabled>Create project using the form</button>
+                                            <a class="btn btn-outline-primary" href="#create-project">Create project</a>
                                         {% endif %}
                                     </td>
                                 </tr>
@@ -65,7 +65,7 @@
             <div class="col-lg-4">
                 <div class="card border-0 shadow-sm">
                     <div class="card-body p-4">
-                        <h2 class="h4 mb-3">Create project</h2>
+                        <h2 class="h4 mb-3" id="create-project" tabindex="-1">Create project</h2>
                         <form method="post" class="ttm-form">
                             {% csrf_token %}
                             {{ form.as_p }}
