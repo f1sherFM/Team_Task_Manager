@@ -226,7 +226,7 @@ def create_task_for_agent(
         else None
     )
     due_date_value = parse_optional_date(due_date) if isinstance(due_date, str) else due_date
-    effective_priority = priority or TaskPriority.MEDIUM
+    effective_priority = TaskPriority.MEDIUM if priority is None else priority
     effective_status = status or TaskStatus.TODO
 
     return create_task(

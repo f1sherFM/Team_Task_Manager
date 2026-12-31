@@ -44,7 +44,7 @@ class EcosystemSummaryView(LoginRequiredMixin, View):
             get_user_tasks(request.user).filter(is_archived=False).exclude(status=TaskStatus.DONE)
         )
         overdue_tasks = open_tasks.filter(due_date__lt=today)
-        user_invites = get_user_managed_invitations(request.user).filter(accepted_at__isnull=True)
+        user_invites = get_user_managed_invitations(request.user).active()
         latest_tasks = open_tasks.prefetch_related(None).order_by("-updated_at", "-created_at")[:3]
 
         return JsonResponse(

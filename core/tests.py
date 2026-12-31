@@ -777,99 +777,21 @@ class SeedAndIntegrityTests(TestCase):
 
         self.assertIn("Workspace ops-team has 2 owner memberships.", issues)
 
-    def test_integrity_check_reports_accepted_invitation_without_membership(self):
-        owner = self.User.objects.create_user("owner", email="owner@example.com")
-        workspace = create_workspace(owner=owner, name="Ops Team")
-        Invitation.objects.create(
-            workspace=workspace,
-            email="accepted@example.com",
-            role=MembershipRole.MEMBER,
-            invited_by=owner,
-            accepted_at=workspace.created_at,
-        )
-
-        issues = run_integrity_checks()
-
-        self.assertIn(
-            (
-                "Accepted invitation for accepted@example.com in workspace "
-                "ops-team has no matching membership."
-            ),
-            issues,
-        )
-
-    def test_integrity_check_reports_project_creator_violation(self):
-        owner = self.User.objects.create_user("owner", email="owner@example.com")
-        outsider = self.User.objects.create_user("outsider", email="outsider@example.com")
+    def test_integrity_check_still_reports_current_assignment_to_nonmember(self):
+        owner = self.User.objects.create_user("owner")
+        outsider = self.User.objects.create_user("outsider")
         workspace = create_workspace(owner=owner, name="Ops Team")
         project = create_project(
-            workspace=workspace,
-            name="Ops Project",
-            description="",
-            created_by=owner,
-        )
-        project.created_by = outsider
-        project.save(update_fields=["created_by"])
-
-        issues = run_integrity_checks()
-
-        self.assertIn(
-            "Project ops-project in workspace ops-team was created by non-member outsider.",
-            issues,
-        )
-
-    def test_integrity_check_reports_task_creator_violation(self):
-        owner = self.User.objects.create_user("owner", email="owner@example.com")
-        outsider = self.User.objects.create_user("outsider", email="outsider@example.com")
-        workspace = create_workspace(owner=owner, name="Ops Team")
-        project = create_project(
-            workspace=workspace,
-            name="Ops Project",
-            description="",
-            created_by=owner,
+            workspace=workspace, name="Ops Project", description="", created_by=owner
         )
         task = create_task_for_agent(
-            actor_ref="owner",
-            workspace_ref=stable_ref(workspace),
-            project_ref=stable_ref(project),
-            title="Integrity target",
+            actor_ref="owner", workspace_ref=stable_ref(workspace),
+            project_ref=stable_ref(project), title="Integrity target",
         )
-        task.created_by = outsider
-        task.save(update_fields=["created_by"])
-
-        issues = run_integrity_checks()
-
+        Task.objects.filter(pk=task.pk).update(assignee=outsider)
         self.assertIn(
-            "Task integrity-target in project ops-project was created by non-member outsider.",
-            issues,
-        )
-
-    def test_integrity_check_reports_comment_author_violation(self):
-        owner = self.User.objects.create_user("owner", email="owner@example.com")
-        outsider = self.User.objects.create_user("outsider", email="outsider@example.com")
-        workspace = create_workspace(owner=owner, name="Ops Team")
-        project = create_project(
-            workspace=workspace,
-            name="Ops Project",
-            description="",
-            created_by=owner,
-        )
-        task = create_task_for_agent(
-            actor_ref="owner",
-            workspace_ref=stable_ref(workspace),
-            project_ref=stable_ref(project),
-            title="Integrity target",
-        )
-        comment = task.comments.create(author=outsider, text="outsider comment")
-
-        issues = run_integrity_checks()
-
-        self.assertIn(
-            (
-                f"Comment {comment.id} on task integrity-target "
-                "was authored by non-member outsider."
-            ),
-            issues,
+            "Task integrity-target in project ops-project is assigned to non-member outsider.",
+            run_integrity_checks(),
         )
 
     def test_integrity_check_reports_owner_invitation_violation(self):

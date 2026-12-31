@@ -430,10 +430,9 @@ def ensure_comment(*, task: Task, author, text: str, summary: dict) -> Comment:
 
 
 def ensure_demo_invitation(*, workspace: Workspace, invited_by, summary: dict) -> Invitation:
-    invitation = Invitation.objects.filter(
+    invitation = Invitation.objects.active().filter(
         workspace=workspace,
         email="newhire@example.com",
-        accepted_at__isnull=True,
     ).first()
     if invitation is None:
         invitation = create_invitation(

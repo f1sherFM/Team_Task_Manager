@@ -1,6 +1,6 @@
 from itertools import groupby
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connections, transaction
 
 from activity.services import log_activity
 from core.exceptions import DomainError, DomainPermissionError
@@ -16,10 +16,17 @@ from core.permissions import (
 )
 from core.slugs import create_with_unique_slug
 from projects.models import Project
-from tasks.models import Task, TaskChecklistItem, TaskStatus, TaskTag, TaskUrlReservation
+from tasks.models import (
+    Task,
+    TaskChecklistItem,
+    TaskPriority,
+    TaskStatus,
+    TaskTag,
+    TaskUrlReservation,
+)
 from tasks.url_identity import get_reserved_task_slugs, task_url_digest
 from tasks.validators import validate_hex_color
-from workspaces.models import Workspace
+from workspaces.models import Membership, Workspace
 
 UNSET = object()
 
@@ -53,9 +60,7 @@ def lock_task_for_write(*, task: Task) -> Task:
 def _lock_checklist_item_for_write(item: TaskChecklistItem) -> TaskChecklistItem:
     task = lock_task_for_write(task=item.task)
     try:
-        locked_item = TaskChecklistItem.objects.select_for_update().get(
-            pk=item.pk, task=task
-        )
+        locked_item = TaskChecklistItem.objects.select_for_update().get(pk=item.pk, task=task)
     except TaskChecklistItem.DoesNotExist as exc:
         raise DomainError("Checklist item no longer exists.") from exc
     locked_item.task = task
@@ -100,6 +105,43 @@ def _lock_catalog_tag(tag: TaskTag) -> TaskTag:
         raise DomainError("Tag no longer exists.") from exc
 
 
+def _validate_assignee_membership(project: Project, assignee) -> None:
+    if assignee is None:
+        return
+    db = connections[project._state.db]
+    if db.vendor == "postgresql":
+        # Removal holds FOR UPDATE on this row before checking outstanding assignments.
+        # A shared key lock blocks removal, not other assignments (including atomic batches
+        # assigning the same members in opposite orders). Django has no FOR KEY SHARE API.
+        table = db.ops.quote_name(Membership._meta.db_table)
+        with db.cursor() as cursor:
+            cursor.execute(
+                f"SELECT 1 FROM {table} WHERE workspace_id = %s AND user_id = %s FOR KEY SHARE",
+                [project.workspace_id, assignee.pk],
+            )
+            is_member = cursor.fetchone() is not None
+    else:
+        is_member = (
+            Membership.objects.using(db.alias)
+            .select_for_update()
+            .filter(workspace_id=project.workspace_id, user_id=assignee.pk)
+            .exists()
+        )
+    if not is_member:
+        raise DomainError("Assignee must be a workspace member.")
+
+
+def _validate_task_fields(*, title=UNSET, priority=UNSET):
+    if title is not UNSET:
+        if not isinstance(title, str) or not title.strip():
+            raise DomainError("Task title is required.")
+        limit = Task._meta.get_field("title").max_length
+        if len(title) > limit:
+            raise DomainError(f"Task title cannot exceed {limit} characters.")
+    if priority is not UNSET and priority not in TaskPriority.values:
+        raise DomainError("Task priority must be low, medium, or high.")
+
+
 @transaction.atomic
 def create_task(
     *,
@@ -117,11 +159,7 @@ def create_task(
     if project.is_archived:
         raise DomainError("Tasks cannot be changed in archived projects.")
 
-    if not title or not title.strip():
-        raise DomainError("Task title is required.")
-
-    if len(title) > 255:
-        raise DomainError("Task title cannot exceed 255 characters.")
+    _validate_task_fields(title=title, priority=priority)
 
     if not can_create_task(project=project, user=created_by):
         raise DomainError("Task creation requires workspace membership.")
@@ -137,8 +175,7 @@ def create_task(
     if assignee and not can_assign_task(task=_build_task_stub(project=project), user=created_by):
         raise DomainError("Only workspace admins can assign tasks.")
 
-    if assignee and not project.workspace.memberships.filter(user=assignee).exists():
-        raise DomainError("Assignee must be a workspace member.")
+    _validate_assignee_membership(project, assignee)
 
     if tags:
         tags = _lock_tags_for_workspace(tags=tags, workspace_id=project.workspace_id)
@@ -199,8 +236,7 @@ def assign_task(*, task: Task, assignee, actor) -> Task:
     if not can_assign_task(task=task, user=actor):
         raise DomainError("Only workspace admins can assign tasks.")
 
-    if assignee and not task.project.workspace.memberships.filter(user=assignee).exists():
-        raise DomainError("Assignee must be a workspace member.")
+    _validate_assignee_membership(task.project, assignee)
 
     previous_assignee_id = task.assignee_id
     task.assignee = assignee
@@ -340,6 +376,7 @@ def update_task_details(
     if not can_update_task(task=task, user=actor):
         raise DomainError("Task updates are not allowed.")
 
+    _validate_task_fields(title=title, priority=priority)
     update_fields = []
     for field_name, value in (
         ("title", title),

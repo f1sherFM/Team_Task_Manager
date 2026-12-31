@@ -1,9 +1,13 @@
 from django.contrib import admin
 from django.db import transaction
+from django.http import HttpResponseBadRequest
+from django.utils.html import escape
 
+from core.exceptions import DomainError
 from projects.models import Project
 from projects.services import lock_projects_for_cascade
 from workspaces.models import Invitation, Membership, Workspace
+from workspaces.services import remove_membership_from_admin
 
 
 @admin.register(Workspace)
@@ -45,6 +49,15 @@ class MembershipAdmin(admin.ModelAdmin):
         actions = super().get_actions(request)
         actions.pop("delete_selected", None)
         return actions
+
+    def delete_model(self, request, obj):
+        remove_membership_from_admin(membership=obj)
+
+    def delete_view(self, request, object_id, extra_context=None):
+        try:
+            return super().delete_view(request, object_id, extra_context)
+        except DomainError as exc:
+            return HttpResponseBadRequest(escape(str(exc)))
 
     def has_delete_permission(self, request, obj=None):
         if obj is not None and obj.role == "owner":

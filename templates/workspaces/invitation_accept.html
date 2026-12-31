@@ -20,10 +20,14 @@
                     <dt class="col-sm-4">Expires</dt>
                     <dd class="col-sm-8">{{ invitation.expires_at|date:"M j, Y H:i" }}</dd>
                 </dl>
+                {% if invitation.state == "pending" %}
                 <form method="post">
                     {% csrf_token %}
                     <button type="submit" class="btn btn-primary">Accept invitation</button>
                 </form>
+                {% else %}
+                <p>This invitation is {{ invitation.state }}.</p>
+                {% endif %}
             </div>
         </div>
     </div>

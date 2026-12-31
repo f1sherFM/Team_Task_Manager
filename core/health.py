@@ -1,4 +1,10 @@
-from django.db import connections
+from django.db import DatabaseError, connections
+from django.db.migrations.exceptions import (
+    BadMigrationError,
+    CircularDependencyError,
+    InconsistentMigrationHistory,
+    NodeNotFoundError,
+)
 from django.db.migrations.executor import MigrationExecutor
 
 
@@ -16,9 +22,7 @@ def check_migrations() -> dict:
     targets = executor.loader.graph.leaf_nodes()
     plan = executor.migration_plan(targets)
     if plan:
-        pending_migrations = [
-            f"{migration.app_label}.{migration.name}" for migration, _ in plan
-        ]
+        pending_migrations = [f"{migration.app_label}.{migration.name}" for migration, _ in plan]
         return {
             "status": "out_of_date",
             "pending_migrations": pending_migrations,
@@ -31,8 +35,27 @@ def get_liveness_status() -> dict:
 
 
 def get_readiness_status() -> dict:
-    database = check_database()
-    migrations = check_migrations()
+    try:
+        database = check_database()
+    except DatabaseError:
+        database = {"status": "unavailable"}
+    if database["status"] != "ok":
+        migrations = {"status": "skipped"}
+    else:
+        try:
+            migrations = check_migrations()
+        except (
+            DatabaseError,
+            OSError,
+            ImportError,
+            ValueError,
+            BadMigrationError,
+            CircularDependencyError,
+            InconsistentMigrationHistory,
+            NodeNotFoundError,
+        ):
+            # A probe is public. Do not expose exception messages or connection details.
+            migrations = {"status": "unavailable"}
     checks = {
         "database": database,
         "migrations": migrations,
