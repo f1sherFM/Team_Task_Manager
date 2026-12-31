@@ -1,5 +1,27 @@
 # TTM 2.0 deployment and recovery
 
+## Workbench release delta
+
+The Workbench and bilingual release adds no schema migrations relative to the
+immediately preceding stable application (master at `55dbeeab`). A fully
+migrated predecessor therefore has no pending migrations on this release. An
+older or partially deployed database may still need earlier migrations. Do not
+assume the Git default branch is the revision currently running in production.
+The Render blueprint declares `autoDeployTrigger: commit` and invokes
+`migrate_for_deploy` before Gunicorn starts; verify the live configured branch,
+deployed revision, backup and migration plan before triggering that deployment.
+The production secret check now fails closed for missing or weak values; verify
+the setting privately before deploying. It accepts a valid existing Render
+generated 256-bit value without rotation (see the [signing-key contract](operations-guide.md#production-signing-key)).
+
+Keep the preceding **security-reviewed** stable artifact and its configuration
+for an application-only rollback, with the current schema intact. In particular,
+`workspaces.0003` from the preceding audit preserves invitation history; its
+reverse operation deliberately refuses when duplicate historical invitations
+exist. Do not remove those records or force a reverse migration to make the old
+constraint fit. If restoring a backup is necessary, account for writes accepted
+after the snapshot; prefer a forward fix to data loss.
+
 ## Before deployment
 
 - Take and verify a restorable PostgreSQL backup (including the current migration recorder) before the release. Test a restore into a separate database, not production.

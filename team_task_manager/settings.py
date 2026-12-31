@@ -1,8 +1,10 @@
+import base64
 import os
 from pathlib import Path
 
 import dj_database_url
 import sentry_sdk
+from django.core.exceptions import ImproperlyConfigured
 from sentry_sdk.integrations.django import DjangoIntegration
 
 try:
@@ -49,14 +51,37 @@ ssl_required_default = bool(
     database_url and "render.com" in database_url and database_url.startswith("postgres")
 )
 
-SECRET_KEY = os.getenv(
-    "DJANGO_SECRET_KEY",
-    os.getenv(
-        "SECRET_KEY",
-        "django-insecure-a!!w%ka5hor$9@ir^5e)25rbni&b&qjj(5(8tzsngwztl1(7)j",
-    ),
-)
+
+def _valid_production_secret(key: str | None) -> bool:
+    if not key or key != key.strip() or key.lower().startswith(
+        ("django-insecure-", "change-me", "changeme", "dev-only", "replace-me")
+    ):
+        return False
+    if len(key) >= 50 and len(set(key)) >= 5:
+        return True
+    # Render's generateValue produces a standard base64-encoded 256-bit secret.
+    # Accept that canonical format without changing the existing signing key.
+    if IS_RENDER and len(key) == 44:
+        try:
+            decoded = base64.b64decode(key, validate=True)
+        except ValueError:
+            return False
+        return (
+            len(decoded) == 32
+            and len(set(decoded)) >= 16
+            and base64.b64encode(decoded).decode("ascii") == key
+        )
+    return False
+
+
 DEBUG = env_bool("DEBUG", not IS_RENDER)
+SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", os.getenv("SECRET_KEY"))
+if DEBUG:
+    SECRET_KEY = SECRET_KEY or "django-insecure-a!!w%ka5hor$9@ir^5e)25rbni&b&qjj(5(8tzsngwztl1(7)j"
+elif not _valid_production_secret(SECRET_KEY):
+    raise ImproperlyConfigured(
+        "Configure a strong DJANGO_SECRET_KEY (or SECRET_KEY) before starting with DEBUG=False."
+    )
 SENTRY_DSN = os.getenv("SENTRY_DSN")
 
 allowed_hosts = [

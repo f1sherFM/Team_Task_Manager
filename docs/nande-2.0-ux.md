@@ -27,4 +27,4 @@ TTM_TEST_BROWSER=1 python manage.py test tasks.test_nande_browser
 
 ## Follow-ups
 
-A complete accessibility audit with assistive technology, live production deployment and real user acceptance remain separate. The existing pinned Bootstrap CDN dependency is retained. The change intentionally does not introduce global cross-workspace search, new authentication infrastructure, or unrelated features; these deserve independent scope and security review. Work remains on `dev/2.0` without merging or deploying stable master.
+A complete accessibility audit with assistive technology, live production deployment and real user acceptance remain separate. The existing pinned Bootstrap CDN dependency is retained. The change intentionally does not introduce global cross-workspace search, new authentication infrastructure, or unrelated features; these deserve independent scope and security review. The release branch and production deployment are separate; merging a release is not proof of a successful live rollout.

@@ -43,7 +43,6 @@ Install Python 3.13 (the CI runtime) and PostgreSQL for the recommended setup. C
 ```bash
 git clone https://github.com/f1sherFM/Team_Task_Manager.git
 cd Team_Task_Manager
-git switch dev/2.0
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -52,15 +51,15 @@ cp .env.example .env
 
 On Windows Command Prompt, activate `.venv\Scripts\activate.bat` and use `copy .env.example .env` instead. Alternatively, after configuring `.env`, run `bootstrap_ttm_local.cmd` to install dependencies and migrate, then `start_ttm_local.cmd`.
 
-Set `DJANGO_SECRET_KEY` to a development-only secret and `DATABASE_URL` to your own local PostgreSQL connection. A fresh SQLite database at `db.sqlite3` is an alternative for a quick local demonstration: leave `DATABASE_URL` unset or empty (including any inherited environment value). Keep `DEBUG=True` and local host/origin settings for this development flow.
+Set `DJANGO_SECRET_KEY` to a development-only secret and `DATABASE_URL` to your own local PostgreSQL connection. A fresh SQLite database at `db.sqlite3` is an alternative for a quick local demonstration: remove the `DATABASE_URL` line from `.env` and unset the variable in your shell (an empty value is not a valid database URL). Keep `DEBUG=True` and local host/origin settings for this development flow.
 
 ```bash
 python manage.py migrate
 python manage.py createsuperuser
-python manage.py runserver
+python manage.py runserver 127.0.0.1:8104
 ```
 
-Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/), sign in and create a workspace.
+Open [http://127.0.0.1:8104/](http://127.0.0.1:8104/), sign in and create a workspace.
 
 > **Demo data:** on a separate, isolated local demo database you can run `python manage.py seed_demo_data` (or `seed_ttm_demo.cmd`). The command registers the fixture identities, refuses ambiguous existing records, and supports `--reset` only for the registered demo fixture. Never seed/reset a production or shared workspace database. See the [safe seeding and local tooling guide](docs/operations-guide.md#local-tooling).
 
@@ -115,7 +114,7 @@ TTM is the collaboration and task-execution product in the four-repository ecosy
 - [Knowledge Base](https://github.com/f1sherFM/knowledge_base) — publishing and discovery.
 - **Team Task Manager** — workspaces, projects and accountable tasks.
 
-Configure `DEV_DASHBOARD_URL`, `KNOWLEDGE_SYSTEM_URL`, `KNOWLEDGE_BASE_URL` and `TASK_MANAGER_URL` in your environment to match the actual running services. By default the ecosystem URLs use ports 8101–8104; update `TASK_MANAGER_URL` if TTM is running on port 8000. Navigation does not grant authorization or share session credentials. Keep each product's normal access controls intact.
+Configure `DEV_DASHBOARD_URL`, `KNOWLEDGE_SYSTEM_URL`, `KNOWLEDGE_BASE_URL` and `TASK_MANAGER_URL` in your environment to match the actual running services. The default development ports are Dashboard **8101**, Knowledge System **8102**, Knowledge Base **8103**, and TTM **8104**. For simultaneous authenticated use of multiple local apps, assign each service a distinct loopback host (see the [local ecosystem preview](docs/operations-guide.md#local-ecosystem-preview)); browser cookies are shared across ports on the same host. Docker Compose keeps its standalone host port 8000; when using it, set `TASK_MANAGER_URL` in the other services to its actual address. Navigation does not grant authorization or share session credentials. Keep each product's normal access controls intact.
 
 ## Quality & maintenance
 
@@ -133,7 +132,7 @@ CI (Python 3.13, PostgreSQL 15 and Node.js 22) runs lint, checks, the PostgreSQL
 
 ### Deployment and deeper documentation
 
-Production should use PostgreSQL, a unique secret, explicit hosts and trusted origins, TLS and secure cookies. This repository includes a Render blueprint and a Docker Compose setup. Back up the database and verify restoration before migrations. Render may automatically deploy commits on its configured branch; this workbench documentation describes **dev/2.0**, not a production deployment.
+Production should use PostgreSQL, explicit hosts and trusted origins, TLS and secure cookies. With `DEBUG=False`, startup refuses missing, empty, known development, or weak signing keys. Set a unique `DJANGO_SECRET_KEY` (or fallback `SECRET_KEY`) of at least 50 characters with at least five distinct characters; Render-generated 256-bit keys are also accepted in their canonical base64 form. This repository includes a Render blueprint and a Docker Compose setup. Back up the database and verify restoration before migrations. Render may automatically deploy commits on its configured branch; this workbench documentation describes repository contents, not a confirmed production deployment. Verify the configured branch, currently deployed revision and migration plan before merging a release.
 
 - [Technical and operations reference](docs/operations-guide.md) — setup, deployment, full API routes, local CLI/MCP, demo safety and recovery.
 - [TTM 2.0 release and recovery runbook](docs/TTM_2_0_RELEASE.md) — migration safety, deployment and rollback.

@@ -161,10 +161,34 @@ python manage.py createsuperuser
 7. Start the local server:
 
 ```bash
-python manage.py runserver
+python manage.py runserver 127.0.0.1:8104
 ```
 
 The project reads `.env` automatically. If `DATABASE_URL` is omitted, Django falls back to local SQLite at `db.sqlite3`. That path is supported for quick local use, but PostgreSQL is the main development target.
+
+## Local ecosystem preview
+
+For individual local services the default NANDE port map is 8101 (Dev Dashboard),
+8102 (Knowledge System), 8103 (Knowledge Base), and 8104 (TTM). For four apps used
+together with simultaneous logins, isolate each service on its own loopback host:
+HTTP cookies are scoped by host and path, not port. Where your local system
+supports these loopback aliases, use the same URL map in each application's
+local environment, for example:
+
+```env
+DEV_DASHBOARD_URL=http://127.0.0.11:8101
+KNOWLEDGE_SYSTEM_URL=http://127.0.0.12:8102
+KNOWLEDGE_BASE_URL=http://127.0.0.13:8103
+TASK_MANAGER_URL=http://127.0.0.14:8104
+```
+
+Allow the service's local host in its own development `ALLOWED_HOSTS` (and
+trusted origins if needed). For TTM, run `python manage.py runserver 127.0.0.14:8104`
+with `ALLOWED_HOSTS=127.0.0.14` rather than using the single-host launcher.
+Keep development databases isolated; do not share production cookies, secrets or
+credentials. If your system lacks these aliases, configure separate loopback
+hostnames or use separate browser profiles for each standalone service. Docker
+Compose still exposes port 8000 by default; adjust the URL map when using it.
 
 ## Database Configuration
 
@@ -190,7 +214,7 @@ That fallback is convenient for development, but production should always use Po
 Windows-friendly helper scripts in the repository root:
 
 - `bootstrap_ttm_local.cmd`: rebuild `.venv`, install dependencies, and run migrations
-- `start_ttm_local.cmd`: run the site on `127.0.0.1:8000`
+- `start_ttm_local.cmd`: run the site on `127.0.0.1:8104`
 - `test_ttm_local.cmd`: run the Django test suite
 - `lint_ttm_local.cmd`: run `ruff`
 - `coverage_ttm_local.cmd`: run the full test suite with coverage and enforce the local threshold
@@ -218,6 +242,28 @@ carefully reviewed, explicit data migration by the database owner). The command
 will fail without modifying data on an ambiguous or incomplete fixture.
 
 ## Deployment
+
+### Production signing key
+
+When `DEBUG=False`, the settings module rejects a missing, empty, known
+development or weak signing key **before** any migration or web-server startup.
+`DJANGO_SECRET_KEY` takes precedence over `SECRET_KEY`; an explicitly empty
+primary key is an error, not permission to fall back to another key. Set a unique
+random value of at least 50 characters and at least five distinct characters;
+never reuse the local example secret. Generate a value privately in the target
+operator environment and store it as a secret, never in the repository or logs.
+
+The [Render Blueprint specification](https://render.com/docs/blueprint-spec#generating-random-secrets)
+confirms `generateValue: true` emits a base64-encoded random 256-bit secret.
+A generated Render key is 44 characters in that canonical format, so TTM
+accepts exactly that format on Render when it decodes to 32 bytes with at least
+16 distinct bytes. This keeps valid existing signing keys unchanged across the
+upgrade. Django's generic `check --deploy` W009 length heuristic may still warn
+on the valid Render format; verify the key provenance rather than suppressing
+security checks or rotating merely for length. No structural check guarantees
+randomness; provision secrets from a cryptographically secure source. Do not
+rotate a valid key during an ordinary release (rotation invalidates signatures,
+including JWTs and authenticated sessions).
 
 ### Render
 
@@ -284,7 +330,7 @@ Important VPS-oriented environment variables:
 
 ```env
 DEBUG=False
-DJANGO_SECRET_KEY=replace-with-a-real-secret
+DJANGO_SECRET_KEY=<your-unique-random-50-plus-character-secret>
 DATABASE_URL=postgresql://user:password@db:5432/team_task_manager
 ALLOWED_HOSTS=tasks.example.com,127.0.0.1
 CSRF_TRUSTED_ORIGINS=https://tasks.example.com
@@ -407,7 +453,7 @@ existing live routes and backfills recoverable deletion history; see the
 Example:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/auth/token/ \
+curl -X POST http://127.0.0.1:8104/api/auth/token/ \
   -H "Content-Type: application/json" \
   -d "{\"username\":\"owner\",\"password\":\"<local-password>\"}"
 ```
@@ -415,7 +461,7 @@ curl -X POST http://127.0.0.1:8000/api/auth/token/ \
 Bulk task maintenance example:
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/tasks/bulk-update/ \
+curl -X POST http://127.0.0.1:8104/api/tasks/bulk-update/ \
   -H "Authorization: Bearer <token>" \
   -H "Content-Type: application/json" \
   -d "{
