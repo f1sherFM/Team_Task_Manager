@@ -1,14 +1,21 @@
 from django import forms
+from django.utils.translation import gettext_lazy as _
 
 from tasks.models import TaskPriority, TaskStatus
 
 
 class TaskCreateForm(forms.Form):
-    title = forms.CharField(max_length=255)
-    description = forms.CharField(widget=forms.Textarea, required=False)
-    priority = forms.ChoiceField(choices=TaskPriority.choices)
-    due_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
-    assignee = forms.ChoiceField(required=False)
+    title = forms.CharField(label=_("Title"), max_length=255)
+    description = forms.CharField(label=_("Description"), widget=forms.Textarea, required=False)
+    priority = forms.ChoiceField(
+        label=_("Priority"), choices=[(value, _(label)) for value, label in TaskPriority.choices]
+    )
+    due_date = forms.DateField(
+        label=_("Due date"),
+        required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    assignee = forms.ChoiceField(label=_("Assignee"), required=False)
 
     def __init__(self, *args, members, **kwargs):
         super().__init__(*args, **kwargs)
@@ -25,12 +32,20 @@ class TaskCreateForm(forms.Form):
 
 
 class TaskUpdateForm(forms.Form):
-    title = forms.CharField(max_length=255)
-    description = forms.CharField(widget=forms.Textarea, required=False)
-    priority = forms.ChoiceField(choices=TaskPriority.choices)
-    due_date = forms.DateField(required=False, widget=forms.DateInput(attrs={"type": "date"}))
-    status = forms.ChoiceField(choices=TaskStatus.choices)
-    assignee = forms.ChoiceField(required=False)
+    title = forms.CharField(label=_("Title"), max_length=255)
+    description = forms.CharField(label=_("Description"), widget=forms.Textarea, required=False)
+    priority = forms.ChoiceField(
+        label=_("Priority"), choices=[(value, _(label)) for value, label in TaskPriority.choices]
+    )
+    due_date = forms.DateField(
+        label=_("Due date"),
+        required=False,
+        widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
+    )
+    status = forms.ChoiceField(
+        label=_("Status"), choices=[(value, _(label)) for value, label in TaskStatus.choices]
+    )
+    assignee = forms.ChoiceField(label=_("Assignee"), required=False)
 
     def __init__(self, *args, task, members, **kwargs):
         super().__init__(*args, **kwargs)

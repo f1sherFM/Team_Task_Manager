@@ -4,10 +4,13 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from django.views.generic import FormView, TemplateView, View
 
 from core.exceptions import DomainError
 from core.permissions import can_archive_project, can_create_project
+from core.ui_i18n import localize_ui_error
 from projects.forms import ProjectCreateForm
 from projects.models import Project
 from projects.selectors import (
@@ -31,7 +34,7 @@ class WorkspaceProjectAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Workspace.DoesNotExist as exc:
-            raise Http404("Workspace not found.") from exc
+            raise Http404(_("Workspace not found.")) from exc
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -48,7 +51,7 @@ class ProjectAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Project.DoesNotExist as exc:
-            raise Http404("Project not found.") from exc
+            raise Http404(_("Project not found.")) from exc
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -73,7 +76,7 @@ class WorkspaceProjectListView(WorkspaceProjectAccessMixin, FormView):
 
     def form_valid(self, form):
         if not can_create_project(workspace=self.workspace, user=self.request.user):
-            raise PermissionDenied("Project creation requires admin access.")
+            raise PermissionDenied(_("Project creation requires admin access."))
 
         project = create_project(
             workspace=self.workspace,
@@ -81,7 +84,7 @@ class WorkspaceProjectListView(WorkspaceProjectAccessMixin, FormView):
             description=form.cleaned_data["description"],
             created_by=self.request.user,
         )
-        messages.success(self.request, "Project created.")
+        messages.success(self.request, _("Project created."))
         return redirect(
             "project-detail",
             workspace_slug=project.workspace.slug,
@@ -104,7 +107,7 @@ class ProjectDetailView(ProjectAccessMixin, TemplateView):
 
 class ProjectArchiveView(ProjectAccessMixin, View):
     target_state = True
-    success_message = "Project archived."
+    success_message = gettext_lazy("Project archived.")
 
     def post(self, request, *args, **kwargs):
         try:
@@ -113,7 +116,7 @@ class ProjectArchiveView(ProjectAccessMixin, View):
             else:
                 unarchive_project(project=self.project, actor=request.user)
         except DomainError as exc:
-            raise PermissionDenied(str(exc)) from exc
+            raise PermissionDenied(localize_ui_error(exc)) from exc
 
         messages.success(request, self.success_message)
         return redirect(
@@ -125,4 +128,4 @@ class ProjectArchiveView(ProjectAccessMixin, View):
 
 class ProjectUnarchiveView(ProjectArchiveView):
     target_state = False
-    success_message = "Project restored."
+    success_message = gettext_lazy("Project restored.")

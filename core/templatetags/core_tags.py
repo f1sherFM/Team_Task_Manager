@@ -1,5 +1,7 @@
 from django import template
 from django.utils import timezone
+from django.utils.dateformat import format as format_date
+from django.utils.translation import gettext as _
 
 from core.permissions import (
     can_change_task_status,
@@ -38,7 +40,7 @@ def checklist_progress(task):
 
 @register.filter
 def is_task_overdue(task):
-    if not getattr(task, "due_date", None):
+    if getattr(task, "is_archived", False) or not getattr(task, "due_date", None):
         return False
     return task.due_date < timezone.localdate() and task.status != "done"
 
@@ -75,3 +77,71 @@ def can_user_drag_task_cached(context, task):
     return can_change_task_status_for_membership(
         task=task, user=request.user, membership=cache[key]
     )
+
+
+@register.filter
+def action_label(action):
+    labels = {
+        "task_created": _("Task created"),
+        "task_assigned": _("Task assigned"),
+        "task_status_changed": _("Task status changed"),
+        "task_archived": _("Task archived"),
+        "task_restored": _("Task restored"),
+        "task_deleted": _("Task deleted"),
+        "comment_added": _("Comment added"),
+        "comment_deleted": _("Comment deleted"),
+        "tag_created": _("Tag created"),
+        "tag_updated": _("Tag updated"),
+        "tag_deleted": _("Tag deleted"),
+        "task_tags_updated": _("Task tags updated"),
+        "checklist_item_added": _("Checklist item added"),
+        "checklist_item_updated": _("Checklist item updated"),
+        "checklist_item_toggled": _("Checklist item toggled"),
+        "checklist_item_deleted": _("Checklist item deleted"),
+        "checklist_reordered": _("Checklist reordered"),
+        "project_archived": _("Project archived"),
+        "project_unarchived": _("Project restored"),
+        "workspace_created": _("Workspace created"),
+        "project_created": _("Project created"),
+        "invitation_created": _("Invitation created"),
+        "invitation_accepted": _("Invitation accepted"),
+        "invitation_revoked": _("Invitation revoked"),
+        "membership_removed": _("Membership removed"),
+        "membership_role_updated": _("Membership role updated"),
+        "workspace_ownership_transferred": _("Workspace ownership transferred"),
+    }
+    return labels.get(action, str(action).replace("_", " ").capitalize())
+
+
+@register.filter
+def localized_label(label):
+    # Only applied to program-owned choices, never user-authored text.
+    return _(str(label))
+
+
+@register.filter
+def invitation_state_label(state):
+    labels = {
+        "pending": _("pending"),
+        "accepted": _("accepted"),
+        "expired": _("expired"),
+        "superseded": _("superseded"),
+    }
+    return labels.get(state, state)
+
+
+@register.filter
+def target_label(target_type):
+    labels = {
+        "workspace": _("Workspace"),
+        "project": _("Project"),
+        "task": _("Task"),
+        "comment": _("Comment"),
+        "tag": _("Tag"),
+    }
+    return labels.get(target_type, str(target_type).title())
+
+
+@register.simple_tag
+def localized_now():
+    return format_date(timezone.localtime(), _("l, M j"))

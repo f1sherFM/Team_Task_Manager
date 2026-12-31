@@ -1,10 +1,12 @@
-<div class="kanban-column flex-grow-1" id="kanban-column-{{ column.status }}" style="min-width: 310px; max-width: 420px;">
+{% load core_tags %}
+{% load i18n %}
+<div class="kanban-column flex-grow-1" id="kanban-column-{{ column.status }}">
     <div class="card border-0 shadow-sm bg-light bg-opacity-50 h-100">
         <!-- Column Header -->
         <div class="card-header bg-white border-bottom border-2 {{ column.border_class }} py-3 px-3">
             <div class="d-flex justify-content-between align-items-center">
                 <div class="d-flex align-items-center gap-2">
-                    <h2 class="h6 mb-0 fw-bold">{{ column.name }}</h2>
+                    <h2 class="h6 mb-0 fw-bold">{{ column.name|localized_label }}</h2>
                     <span id="column-count-{{ column.status }}" class="badge rounded-pill bg-light text-dark border">
                         {{ column.total_count }}
                     </span>
@@ -14,7 +16,7 @@
                         <button type="button"
                                 class="btn btn-sm btn-outline-primary btn-toggle-quick-add py-0 px-2"
                                 data-status="{{ column.status }}"
-                                title="Add task to {{ column.name }}">
+                                title="{% blocktranslate with column=column.name|localized_label %}Add task to {{ column }}{% endblocktranslate %}" aria-label="{% blocktranslate with column=column.name|localized_label %}Add task to {{ column }}{% endblocktranslate %}">
                             +
                         </button>
                     {% endif %}
@@ -44,26 +46,27 @@
                             <input type="hidden" name="filter_is_overdue" value="{{ current_filters.is_overdue }}">
                             <input type="hidden" name="filter_is_archived" value="{{ current_filters.is_archived }}">
                             <div class="mb-2">
-                                <input type="text"
+                                <label class="ttm-filter-label" for="quick-title-{{ column.status }}">{% translate "Task title" %}</label>
+                                <input type="text" id="quick-title-{{ column.status }}"
                                        name="title"
                                        class="form-control form-control-sm quick-add-title-input"
-                                       placeholder="Task title..."
+                                       placeholder="{% translate "Task title..." %}"
                                        required
                                        autocomplete="off">
                             </div>
                             <div class="d-flex align-items-center gap-2 mb-2">
-                                <label class="small text-muted mb-0">Priority:</label>
-                                <select name="priority" class="form-select form-select-sm" style="width: auto;">
-                                    <option value="low">Low</option>
-                                    <option value="medium" selected>Medium</option>
-                                    <option value="high">High</option>
+                                <label class="small text-muted mb-0" for="quick-priority-{{ column.status }}">{% translate "Priority:" %}</label>
+                                <select id="quick-priority-{{ column.status }}" name="priority" class="form-select form-select-sm" style="width: auto;">
+                                    <option value="low">{% translate "Low" %}</option>
+                                    <option value="medium" selected>{% translate "Medium" %}</option>
+                                    <option value="high">{% translate "High" %}</option>
                                 </select>
                                 <span id="quick-add-spinner-{{ column.status }}" class="spinner-border spinner-border-sm htmx-indicator text-primary ms-auto" role="status"></span>
                             </div>
                             <div class="d-flex align-items-center gap-2">
-                                <button type="submit" class="btn btn-primary btn-sm">Add task</button>
+                                <button type="submit" class="btn btn-primary btn-sm">{% translate "Add task" %}</button>
                                 <button type="button" class="btn btn-link btn-sm text-secondary p-0 text-decoration-none btn-cancel-quick-add" data-status="{{ column.status }}">
-                                    Cancel
+                                    {% translate "Cancel" %}
                                 </button>
                             </div>
                         </form>
@@ -78,7 +81,7 @@
                  style="min-height: 120px;">
                 <!-- Empty Placeholder -->
                 <div id="kanban-empty-{{ column.status }}" class="kanban-empty-placeholder text-center py-4 text-muted {% if column.tasks %}d-none{% endif %}">
-                    <p class="small mb-0">No tasks in {{ column.name }}.</p>
+                    <p class="small mb-0">{% blocktranslate with column=column.name|localized_label %}No tasks in {{ column }}.{% endblocktranslate %}</p>
                 </div>
 
                 {% for task in column.tasks %}
@@ -97,7 +100,7 @@
                             hx-swap="beforeend"
                             hx-indicator="#kanban-spinner-{{ column.status }}">
                         <span id="kanban-spinner-{{ column.status }}" class="spinner-border spinner-border-sm htmx-indicator me-1" role="status"></span>
-                        Load more ({{ column.remaining_count }} remaining)
+                        {% blocktranslate with remaining=column.remaining_count %}Load more ({{ remaining }} remaining){% endblocktranslate %}
                     </button>
                 {% endif %}
             </div>

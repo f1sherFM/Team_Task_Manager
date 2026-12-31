@@ -1,24 +1,25 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}{{ task.title }} | Team Task Manager{% endblock %}
+{% block title %}{{ task.title }} {% translate "| Team Task Manager" %}{% endblock %}
 
 {% block content %}
-<section class="py-2">
+<section class="py-2"><nav class="ttm-crumbs" aria-label="{% translate "Task breadcrumb" %}"><a href="{% url 'workspace-detail' slug=task.project.workspace.slug %}">{{ task.project.workspace.name }}</a><span aria-hidden="true">/</span><a href="{% url 'project-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug %}">{{ task.project.name }}</a><span aria-hidden="true">/</span><a href="{% url 'project-task-list' workspace_slug=task.project.workspace.slug project_slug=task.project.slug %}">{% translate "Tasks" %}</a><span aria-hidden="true">/</span><span aria-current="page">{% translate "Task details" %}</span></nav>
     <div class="row g-4">
         <div class="col-lg-8">
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-body p-4 p-lg-5">
                     <div class="d-flex flex-column flex-md-row justify-content-between gap-3 mb-4">
                         <div>
-                            <p class="text-uppercase small fw-semibold text-primary mb-2">Task</p>
+                            <p class="text-uppercase small fw-semibold text-primary mb-2">{% translate "Task" %}</p>
                             <h1 class="mb-2">{{ task.title }}</h1>
-                            <p class="text-body-secondary mb-0">{{ task.description|default:"No description." }}</p>
+                            <p class="text-body-secondary mb-0" style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ task.description|default:_("No description.") }}</p>
                         </div>
                         <div>
                             {% if can_edit_task %}
-                                <a class="btn btn-outline-primary" href="{% url 'task-edit' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}">Edit task</a>
+                                <a class="btn btn-outline-primary" href="{% url 'task-edit' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}">{% translate "Edit task" %}</a>
                             {% else %}
-                                <span class="badge text-bg-secondary">{% if task.is_archived %}Archived task{% else %}Archived project{% endif %}</span>
+                                <span class="badge text-bg-secondary">{% if task.is_archived %}{% translate "Archived task" %}{% else %}{% translate "Archived project" %}{% endif %}</span>
                             {% endif %}
                         </div>
                     </div>
@@ -26,7 +27,7 @@
                     {% if task.tags.all %}
                         <div class="d-flex flex-wrap gap-1 mb-4">
                             {% for tag in task.tags.all %}
-                                <span class="badge rounded-pill" style="background-color: {{ tag.color }}; color: #fff; font-size: 0.8rem;">
+                                <span class="ttm-tag"><span class="ttm-tag-dot" style="background-color: {{ tag.color }}" aria-hidden="true"></span>
                                     {{ tag.name }}
                                 </span>
                             {% endfor %}
@@ -35,43 +36,43 @@
 
                     {% if is_project_archived %}
                         <div class="alert alert-warning border shadow-sm mb-4">
-                            This task belongs to an archived project. Task and comment changes are disabled.
+                            {% translate "This task belongs to an archived project. Task and comment changes are disabled." %}
                         </div>
                     {% elif task.is_archived %}
                         <div class="alert alert-warning border shadow-sm mb-4">
-                            This task is archived. Task and comment changes are disabled.
+                            {% translate "This task is archived. Task and comment changes are disabled." %}
                         </div>
                     {% endif %}
 
                     <div class="row g-3">
                         <div class="col-sm-6 col-xl-3">
                             <div class="p-3 bg-body-tertiary rounded-4 h-100">
-                                <div class="small text-body-secondary mb-1">Status</div>
+                                <div class="small text-body-secondary mb-1">{% translate "Status" %}</div>
                                 {% include "tasks/partials/task_status_dropdown.html" with task=task can_change_status=can_change_status %}
                             </div>
                         </div>
                         <div class="col-sm-6 col-xl-3">
                             <div class="p-3 bg-body-tertiary rounded-4 h-100">
-                                <div class="small text-body-secondary mb-1">Priority</div>
+                                <div class="small text-body-secondary mb-1">{% translate "Priority" %}</div>
                                 {% if task.priority == "high" %}
-                                    <span class="badge text-bg-danger">High</span>
+                                    <span class="badge text-bg-danger">{% translate "High" %}</span>
                                 {% elif task.priority == "medium" %}
-                                    <span class="badge text-bg-warning">Medium</span>
+                                    <span class="badge text-bg-warning">{% translate "Medium" %}</span>
                                 {% else %}
-                                    <span class="badge text-bg-light border text-dark">Low</span>
+                                    <span class="badge text-bg-light border text-dark">{% translate "Low" %}</span>
                                 {% endif %}
                             </div>
                         </div>
                         <div class="col-sm-6 col-xl-3">
                             <div class="p-3 bg-body-tertiary rounded-4 h-100">
-                                <div class="small text-body-secondary mb-1">Assignee</div>
-                                <div>{{ task.assignee.username|default:"Unassigned" }}</div>
+                                <div class="small text-body-secondary mb-1">{% translate "Assignee" %}</div>
+                                <div>{{ task.assignee.username|default:_("Unassigned") }}</div>
                             </div>
                         </div>
                         <div class="col-sm-6 col-xl-3">
                             <div class="p-3 bg-body-tertiary rounded-4 h-100">
-                                <div class="small text-body-secondary mb-1">Due date</div>
-                                <div>{{ task.due_date|default:"Not set" }}</div>
+                                <div class="small text-body-secondary mb-1">{% translate "Due date" %}</div>
+                                <div>{{ task.due_date|default:_("Not set") }}</div>
                             </div>
                         </div>
                     </div>
@@ -80,8 +81,8 @@
 
             <section>
                 <div class="d-flex justify-content-between align-items-center mb-3">
-                    <h2 class="h4 mb-0">Comments</h2>
-                    <span id="comments-count" class="text-body-secondary small">{{ comments|length }} total</span>
+                    <h2 class="h4 mb-0">{% translate "Comments" %}</h2>
+                    <span id="comments-count" class="text-body-secondary small">{% blocktranslate with count=comments|length %}{{ count }} total{% endblocktranslate %}</span>
                 </div>
                 <div class="d-grid gap-3" id="comments-list">
                     {% for comment in comments %}
@@ -92,29 +93,29 @@
                         {% endif %}
                     {% empty %}
                         <div class="alert alert-light border shadow-sm text-center py-4 mb-0" id="no-comments-message">
-                            <div class="text-body-secondary">No comments yet.</div>
+                            <div class="text-body-secondary">{% translate "No comments yet." %}</div>
                         </div>
                     {% endfor %}
                 </div>
+                <div class="mt-3">{% include "comments/partials/comment_form.html" with task=task comment_form=comment_form %}</div>
             </section>
         </div>
 
         <div class="col-lg-4">
             <div class="card border-0 shadow-sm mb-4">
                 <div class="card-body">
-                    <h2 class="h5 mb-3">Task details</h2>
+                    <h2 class="h5 mb-3">{% translate "Task details" %}</h2>
                     <dl class="row mb-0">
-                        <dt class="col-5">Workspace</dt>
+                        <dt class="col-5">{% translate "Workspace" %}</dt>
                         <dd class="col-7">{{ task.project.workspace.name }}</dd>
-                        <dt class="col-5">Project</dt>
+                        <dt class="col-5">{% translate "Project" %}</dt>
                         <dd class="col-7">{{ task.project.name }}</dd>
-                        <dt class="col-5">Created</dt>
-                        <dd class="col-7">{{ task.created_at|date:"M j, Y" }}</dd>
+                        <dt class="col-5">{% translate "Created" %}</dt>
+                        <dd class="col-7">{{ task.created_at|date:_("M j, Y") }}</dd>
                     </dl>
                 </div>
             </div>
 
-            {% include "comments/partials/comment_form.html" with task=task comment_form=comment_form %}
         </div>
     </div>
 </section>

@@ -14,6 +14,19 @@
         try { localStorage.removeItem('htmx-history-cache'); } catch (e) { /* storage disabled */ }
     }
 
+    // Inert server-rendered catalog keeps JS and HTML in the same locale.
+    var localized = {};
+    var catalog = document.getElementById('ttm-js-messages');
+    if (catalog) {
+        try { localized = JSON.parse(catalog.textContent); } catch (e) { /* fallback */ }
+    }
+    function tr(key, fallback) {
+        return typeof localized[key] === 'string' ? localized[key] : fallback;
+    }
+    function format(key, fallback, token, value) {
+        return tr(key, fallback).replace(token, function () { return String(value); });
+    }
+
     // Helper to display dismissible Bootstrap toasts without inline eval
     function showToast(message, type) {
         var container = document.getElementById('ttm-toast-container');
@@ -41,7 +54,7 @@
         var closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'btn-close btn-close-white me-2 m-auto';
-        closeBtn.setAttribute('aria-label', 'Close');
+        closeBtn.setAttribute('aria-label', tr('close', 'Close'));
         closeBtn.addEventListener('click', function () {
             toastEl.remove();
         });
@@ -61,6 +74,7 @@
     // Expose showToast globally via window.ttm namespace
     window.ttm = window.ttm || {};
     window.ttm.showToast = showToast;
+    window.ttm.translate = tr;
 
     // Listen for custom HTMX trigger showMessage
     document.addEventListener('showMessage', function (evt) {
@@ -80,15 +94,15 @@
         // If response is HTML (e.g. Django default error pages), use clean user-friendly text
         if (!msg || msg.startsWith('<')) {
             if (status === 403) {
-                msg = 'Permission denied. You do not have permission to perform this action.';
+                msg = tr('forbidden', 'Permission denied. You do not have permission to perform this action.');
             } else if (status === 400) {
-                msg = 'Invalid request. Please check your input and try again.';
+                msg = tr('invalid', 'Invalid request. Please check your input and try again.');
             } else if (status === 404) {
-                msg = 'The requested resource was not found.';
+                msg = tr('not_found', 'The requested resource was not found.');
             } else if (status >= 500) {
-                msg = 'A server error occurred. Please try again later.';
+                msg = tr('server_error', 'A server error occurred. Please try again later.');
             } else {
-                msg = 'Request failed with status ' + status + '.';
+                msg = format('request_failed', 'Request failed with status %(status)s.', '%(status)s', status);
             }
         }
         showToast(msg, 'danger');
@@ -96,7 +110,7 @@
 
     // Handle HTMX network errors
     document.addEventListener('htmx:sendError', function () {
-        showToast('Network error. Please check your connection.', 'danger');
+        showToast(tr('network_error', 'Network error. Please check your connection.'), 'danger');
     });
 
     // Synchronously reset filter form controls when Clear is clicked

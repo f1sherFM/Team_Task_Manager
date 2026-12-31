@@ -1,6 +1,11 @@
+from io import BytesIO
+from tempfile import TemporaryDirectory
+
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+from PIL import Image
 
 from accounts.models import Profile
 
@@ -31,6 +36,58 @@ class ProfileSignalAndModelTests(TestCase):
 
         self.assertEqual(Profile.objects.filter(user=user).count(), 1)
         self.assertEqual(user.profile.id, profile_id)
+
+
+class AdminAvatarUploadTests(TestCase):
+    def test_valid_images_and_invalid_upload(self):
+        operator = User.objects.create_superuser(username="avatar-admin")
+        target = User.objects.create_user(username="avatar-owner")
+        profile = target.profile
+        self.client.force_login(operator)
+        url = reverse("admin:accounts_profile_change", args=[profile.pk])
+
+        with TemporaryDirectory() as media_root, self.settings(MEDIA_ROOT=media_root):
+            for fmt, extension in (("PNG", "png"), ("JPEG", "jpg")):
+                with self.subTest(format=fmt):
+                    buffer = BytesIO()
+                    Image.new("RGB", (24, 24), "blue").save(buffer, format=fmt)
+                    response = self.client.post(
+                        url,
+                        {
+                            "user": target.pk,
+                            "bio": "Avatar validation",
+                            "avatar": SimpleUploadedFile(
+                                f"avatar.{extension}",
+                                buffer.getvalue(),
+                                content_type=f"image/{fmt.lower()}",
+                            ),
+                            "_save": "Save",
+                        },
+                    )
+                    self.assertRedirects(response, reverse("admin:accounts_profile_changelist"))
+                    profile.refresh_from_db()
+                    with profile.avatar.open("rb") as uploaded, Image.open(uploaded) as image:
+                        self.assertEqual(image.format, fmt)
+                        self.assertEqual(image.size, (24, 24))
+                        image.verify()
+
+            existing = profile.avatar.name
+            response = self.client.post(
+                url,
+                {
+                    "user": target.pk,
+                    "bio": "Do not save malformed image",
+                    "avatar": SimpleUploadedFile(
+                        "invalid.png", b"ordinary text, not an image", content_type="image/png"
+                    ),
+                    "_save": "Save",
+                },
+            )
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("avatar", response.context["adminform"].form.errors)
+            profile.refresh_from_db()
+            self.assertEqual(profile.avatar.name, existing)
+            self.assertEqual(profile.bio, "Avatar validation")
 
 
 class SignUpViewTests(TestCase):

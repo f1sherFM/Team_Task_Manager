@@ -1,177 +1,29 @@
 {% extends "base.html" %}
-
-{% block title %}Home | Team Task Manager{% endblock %}
-
+{% load i18n %}
+{% load core_tags %}
+{% block title %}{% translate "Home | Team Task Manager" %}{% endblock %}
 {% block content %}
-<section class="py-4 py-lg-5">
-    <div class="row align-items-center g-4">
-        <div class="col-lg-7">
-            <span class="ttm-kicker mb-3">Backend Portfolio Project</span>
-            <h1 class="display-4 mb-3">Team task management with a backend-first mindset.</h1>
-            <p class="lead text-body-secondary mb-4">
-                Team Task Manager pairs a clean Django domain architecture with a practical,
-                server-rendered interface for workspaces, projects, tasks, comments, and audit activity.
-            </p>
-            {% if request.user.is_authenticated %}
-                <div class="d-flex flex-wrap gap-2">
-                    <a class="btn btn-primary btn-lg" href="{% url 'workspace-list' %}">Open workspace hub</a>
-                    <a class="btn btn-outline-secondary btn-lg" href="/api/docs/">Browse API docs</a>
-                </div>
-            {% else %}
-                <div class="d-flex flex-wrap gap-2">
-                    <a class="btn btn-warning btn-lg" href="{% url 'signup' %}">Create account</a>
-                    <a class="btn btn-outline-secondary btn-lg" href="{% url 'login' %}">Sign in</a>
-                    <a class="btn btn-outline-dark btn-lg" href="/api/docs/">API Docs</a>
-                </div>
-            {% endif %}
-        </div>
-        <div class="col-lg-5">
-            <div class="ttm-hero-panel card border-0 shadow-sm h-100">
-                <div class="card-body p-4 p-lg-5">
-                    {% if request.user.is_authenticated and dashboard %}
-                        <div class="d-flex justify-content-between align-items-start gap-3 mb-4">
-                            <div>
-                                <p class="ttm-panel-label mb-2">Snapshot</p>
-                                <h2 class="h3 mb-1">Your workspace hub</h2>
-                                <p class="text-body-secondary mb-0">Recent activity and upcoming work at a glance.</p>
-                            </div>
-                        </div>
-                        <div class="row g-3">
-                            <div class="col-6">
-                                <div class="ttm-stat-card">
-                                    <div class="ttm-stat-value">{{ dashboard.workspace_count }}</div>
-                                    <div class="ttm-stat-label">Workspaces</div>
-                                </div>
-                            </div>
-                            <div class="col-6">
-                                <div class="ttm-stat-card">
-                                    <div class="ttm-stat-value">{{ dashboard.active_project_count }}</div>
-                                    <div class="ttm-stat-label">Active projects</div>
-                                </div>
-                            </div>
-                            <div class="col-6">
-                                <div class="ttm-stat-card">
-                                    <div class="ttm-stat-value">{{ dashboard.in_progress_task_count }}</div>
-                                    <div class="ttm-stat-label">In progress</div>
-                                </div>
-                            </div>
-                            <div class="col-6">
-                                <div class="ttm-stat-card ttm-stat-card-warning">
-                                    <div class="ttm-stat-value">{{ dashboard.overdue_task_count }}</div>
-                                    <div class="ttm-stat-label">Overdue tasks</div>
-                                </div>
-                            </div>
-                        </div>
-                    {% else %}
-                        <h2 class="h4 mb-3">What you can manage</h2>
-                        <div class="list-group list-group-flush">
-                            <div class="list-group-item px-0">
-                                <strong>Workspaces</strong>
-                                <div class="text-body-secondary small">Team membership and access control.</div>
-                            </div>
-                            <div class="list-group-item px-0">
-                                <strong>Projects</strong>
-                                <div class="text-body-secondary small">Structured work grouped inside each workspace.</div>
-                            </div>
-                            <div class="list-group-item px-0">
-                                <strong>Tasks and comments</strong>
-                                <div class="text-body-secondary small">Status, assignee, due dates, and discussion history.</div>
-                            </div>
-                            <div class="list-group-item px-0">
-                                <strong>Activity feed</strong>
-                                <div class="text-body-secondary small">Append-only audit log for workspace events.</div>
-                            </div>
-                        </div>
-                    {% endif %}
-                </div>
-            </div>
-        </div>
-    </div>
-</section>
 {% if request.user.is_authenticated and dashboard %}
-    <section class="pb-4 pb-lg-5">
-        <div class="row g-4">
-            <div class="col-xl-4">
-                <div class="card border-0 shadow-sm h-100">
-                    <div class="card-body p-4">
-                        <div class="d-flex justify-content-between align-items-center mb-3">
-                            <h2 class="h5 mb-0">Recent workspaces</h2>
-                            <a class="small text-decoration-none" href="{% url 'workspace-list' %}">See all</a>
-                        </div>
-                        <div class="d-grid gap-3">
-                            {% for workspace in dashboard.recent_workspaces %}
-                                <a class="ttm-mini-panel text-decoration-none" href="{% url 'workspace-detail' slug=workspace.slug %}">
-                                    <div class="d-flex justify-content-between gap-3">
-                                        <div>
-                                            <div class="fw-semibold text-dark">{{ workspace.name }}</div>
-                                            <div class="small text-body-secondary">{{ workspace.project_count }} projects · {{ workspace.member_count }} members</div>
-                                        </div>
-                                        <span class="ttm-mini-code">{{ workspace.slug }}</span>
-                                    </div>
-                                </a>
-                            {% empty %}
-                                <div class="text-body-secondary">No workspaces yet.</div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-xl-4">
-                <div class="card border-0 shadow-sm h-100">
-                    <div class="card-body p-4">
-                        <h2 class="h5 mb-3">Due soon</h2>
-                        <div class="d-grid gap-3">
-                            {% for task in dashboard.due_soon_tasks %}
-                                <div class="ttm-mini-panel">
-                                    <div class="fw-semibold">{{ task.title }}</div>
-                                    <div class="small text-body-secondary">
-                                        {{ task.project.workspace.name }} / {{ task.project.name }}
-                                    </div>
-                                    <div class="small mt-2">
-                                        Due {{ task.due_date|date:"M j, Y" }}
-                                        {% if task.assignee %}
-                                            · {{ task.assignee.username }}
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            {% empty %}
-                                <div class="text-body-secondary">No upcoming deadlines.</div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            <div class="col-xl-4">
-                <div class="card border-0 shadow-sm h-100">
-                    <div class="card-body p-4">
-                        <h2 class="h5 mb-3">Recent activity</h2>
-                        <div class="d-grid gap-3">
-                            {% for entry in dashboard.recent_activity %}
-                                <div class="ttm-mini-panel">
-                                    <div class="fw-semibold">{{ entry.action|title|cut:"_" }}</div>
-                                    <div class="small text-body-secondary">
-                                        {{ entry.workspace.name }} · {{ entry.created_at|date:"M j, Y H:i" }}
-                                    </div>
-                                </div>
-                            {% empty %}
-                                <div class="text-body-secondary">No activity yet.</div>
-                            {% endfor %}
-                        </div>
-                        {% if dashboard.pending_invitations %}
-                            <hr class="my-4">
-                            <h3 class="h6 mb-3">Pending invitations</h3>
-                            <div class="d-grid gap-2">
-                                {% for invitation in dashboard.pending_invitations %}
-                                    <div class="small text-body-secondary">
-                                        {{ invitation.email }} · {{ invitation.workspace.name }}
-                                    </div>
-                                {% endfor %}
-                            </div>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-        </div>
-    </section>
+<section class="ttm-page-heading"><div><p class="ttm-panel-label mb-2">{% translate "Your work ·" %} {% localized_now %}</p><h1 class="mb-1">{% translate "Today" %}</h1><p class="text-body-secondary mb-0">{% translate "See what needs attention across your workspaces." %}</p></div><a class="btn btn-primary" href="{% url 'workspace-list' %}">{% translate "Open workspaces →" %}</a></section>
+<section class="ttm-metric-grid mb-4" aria-label="{% translate "Workspace snapshot" %}">
+<div class="ttm-stat-card"><span class="ttm-stat-label">{% translate "Workspaces" %}</span><strong class="ttm-stat-value">{{ dashboard.workspace_count }}</strong><span class="small text-body-secondary">{% translate "Teams you can access" %}</span></div>
+<div class="ttm-stat-card"><span class="ttm-stat-label">{% translate "Active projects" %}</span><strong class="ttm-stat-value">{{ dashboard.active_project_count }}</strong><span class="small text-body-secondary">{% translate "Across workspaces" %}</span></div>
+<div class="ttm-stat-card"><span class="ttm-stat-label">{% translate "In progress" %}</span><strong class="ttm-stat-value">{{ dashboard.in_progress_task_count }}</strong><span class="small text-body-secondary">{% translate "Open work" %}</span></div>
+<div class="ttm-stat-card {% if dashboard.overdue_task_count %}ttm-stat-card-warning{% endif %}"><span class="ttm-stat-label">{% translate "Overdue tasks" %}</span><strong class="ttm-stat-value">{{ dashboard.overdue_task_count }}</strong><span class="small text-body-secondary">{% translate "Past due and not done" %}</span></div>
+</section>
+<div class="ttm-today-grid"><div class="ttm-today-stack">
+<section class="ttm-panel" aria-labelledby="deadlines-heading">
+<header class="ttm-panel-header"><div><p class="ttm-panel-label mb-1">{% translate "Priorities" %}</p><h2 id="deadlines-heading" class="h5 mb-0">{% translate "Upcoming deadlines" %}</h2></div><span class="small text-body-secondary">{% translate "Next 5" %}</span></header>
+{% for task in dashboard.due_soon_tasks %}<a class="ttm-work-row" href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"><div class="ttm-work-body"><strong>{{ task.title }}</strong><span class="small text-body-secondary">{{ task.project.workspace.name }} / {{ task.project.name }}{% if task.assignee %} · {{ task.assignee.username }}{% endif %}</span></div><div class="ttm-work-meta"><strong>{% translate "Due" %} {{ task.due_date|date:_("M j") }}</strong><span class="small text-body-secondary">{{ task.get_status_display|localized_label }}</span></div><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% empty %}<div class="ttm-empty"><strong>{% translate "No upcoming deadlines." %}</strong><p class="text-body-secondary mb-0">{% translate "Tasks with due dates will appear here." %}</p></div>{% endfor %}
+{% if dashboard.overdue_tasks %}<header class="ttm-panel-header ttm-panel-divider"><h2 class="h5 mb-0">{% translate "Needs attention" %}</h2><span class="badge text-bg-danger">{% translate "Overdue" %}</span></header>{% for task in dashboard.overdue_tasks %}<a class="ttm-work-row" href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"><div class="ttm-work-body"><strong>{{ task.title }}</strong><span class="small text-body-secondary">{{ task.project.workspace.name }} / {{ task.project.name }}</span></div><div class="ttm-work-meta"><strong class="text-danger">{% translate "Overdue ·" %} {{ task.due_date|date:_("M j") }}</strong><span class="small text-body-secondary">{{ task.get_status_display|localized_label }}</span></div><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% endfor %}{% endif %}
+</section>
+<section class="ttm-panel" aria-labelledby="projects-heading"><header class="ttm-panel-header"><div><p class="ttm-panel-label mb-1">{% translate "Continue working" %}</p><h2 id="projects-heading" class="h5 mb-0">{% translate "Recent projects" %}</h2></div></header>
+{% for project in dashboard.recent_projects %}<a class="ttm-work-row" href="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}"><div class="ttm-work-body"><strong>{{ project.name }}</strong><span class="small text-body-secondary">{{ project.workspace.name }}</span></div><span class="badge {% if project.is_archived %}text-bg-secondary{% else %}text-bg-success{% endif %}">{% if project.is_archived %}{% translate "Archived" %}{% else %}{% translate "Active" context "project status" %}{% endif %}</span><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% empty %}<div class="ttm-empty"><strong>{% translate "No projects yet." %}</strong><p class="text-body-secondary mb-2">{% translate "Open a workspace to start a project." %}</p><a href="{% url 'workspace-list' %}">{% translate "Find a workspace →" %}</a></div>{% endfor %}</section>
+</div><aside class="ttm-today-stack" aria-label="{% translate "Workspace context" %}"><section class="ttm-panel" aria-labelledby="workspaces-heading"><header class="ttm-panel-header"><h2 id="workspaces-heading" class="h5 mb-0">{% translate "Recent workspaces" %}</h2><a href="{% url 'workspace-list' %}" class="small">{% translate "See all" %}</a></header>
+{% for workspace in dashboard.recent_workspaces %}<a class="ttm-work-row" href="{% url 'workspace-detail' slug=workspace.slug %}"><div class="ttm-work-body"><strong>{{ workspace.name }}</strong><span class="small text-body-secondary">{% blocktranslate count count=workspace.project_count %}{{ count }} project{% plural %}{{ count }} projects{% endblocktranslate %} · {% blocktranslate count count=workspace.member_count %}{{ count }} member{% plural %}{{ count }} members{% endblocktranslate %}</span></div><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% empty %}<div class="ttm-empty"><p class="text-body-secondary mb-3">{% translate "Set up a space for your team and start a project." %}</p><a class="btn btn-primary" href="{% url 'workspace-create' %}">{% translate "Create workspace" %}</a></div>{% endfor %}</section>
+<section class="ttm-panel" aria-labelledby="activity-heading"><header class="ttm-panel-header"><h2 id="activity-heading" class="h5 mb-0">{% translate "Recent activity" %}</h2></header>{% for entry in dashboard.recent_activity %}<a class="ttm-work-row" href="{% url 'workspace-activity' slug=entry.workspace.slug %}"><div class="ttm-work-body"><strong>{{ entry.action|action_label }}</strong><span class="small text-body-secondary">{{ entry.workspace.name }} · {{ entry.created_at|date:_("M j, H:i") }}</span></div><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% empty %}<p class="ttm-empty text-body-secondary mb-0">{% translate "No activity yet." %}</p>{% endfor %}
+{% if dashboard.pending_invitations %}<header class="ttm-panel-header ttm-panel-divider"><h3 class="h6 mb-0">{% translate "Pending invitations" %}</h3></header>{% for invitation in dashboard.pending_invitations %}<a class="ttm-work-row" href="{% url 'workspace-members' slug=invitation.workspace.slug %}"><div class="ttm-work-body"><strong>{{ invitation.email }}</strong><span class="small text-body-secondary">{{ invitation.workspace.name }}</span></div><span class="ttm-row-arrow" aria-hidden="true">→</span></a>{% endfor %}{% endif %}</section></aside></div>
+{% else %}
+<section class="ttm-public-hero"><div><p class="ttm-panel-label mb-3">{% translate "NANDE / Tasks" %}</p><h1>{% translate "Keep team work moving." %}</h1><p class="lead text-body-secondary">{% translate "Plan projects, assign tasks, share updates and keep the whole team on the same page." %}</p><div class="d-flex flex-wrap gap-2 mt-4"><a class="btn btn-primary" href="{% url 'signup' %}">{% translate "Create account" %}</a><a class="btn btn-outline-secondary" href="{% url 'login' %}">{% translate "Sign in" %}</a><a class="btn btn-outline-secondary" href="/api/docs/">{% translate "API Docs" %}</a></div></div><div class="ttm-panel"><header class="ttm-panel-header"><div><p class="ttm-panel-label mb-1">{% translate "Workspace toolkit" %}</p><h2 class="h5 mb-0">{% translate "Everything in its place" %}</h2></div></header><div class="ttm-feature-row"><span class="ttm-feature-index">01</span><div><h3 class="h6">{% translate "Workspaces" %}</h3><p class="mb-0 text-body-secondary">{% translate "Manage team membership and access." %}</p></div></div><div class="ttm-feature-row"><span class="ttm-feature-index">02</span><div><h3 class="h6">{% translate "Projects" %}</h3><p class="mb-0 text-body-secondary">{% translate "Group work and switch between board and list." %}</p></div></div><div class="ttm-feature-row"><span class="ttm-feature-index">03</span><div><h3 class="h6">{% translate "Tasks &amp; discussion" %}</h3><p class="mb-0 text-body-secondary">{% translate "Track deadlines, ownership and decisions." %}</p></div></div><div class="ttm-feature-row"><span class="ttm-feature-index">04</span><div><h3 class="h6">{% translate "Activity" %}</h3><p class="mb-0 text-body-secondary">{% translate "Review a reliable history of workspace events." %}</p></div></div></div></section>
 {% endif %}
 {% endblock %}

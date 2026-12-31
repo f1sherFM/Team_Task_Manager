@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - develop/ttm-2.0
+      - dev/2.0
   pull_request:
 
 jobs:
@@ -23,6 +24,8 @@ jobs:
           pip install -r requirements.txt
       - name: Run ruff
         run: python -m ruff check .
+      - name: Verify Russian catalog and compiled translations
+        run: python scripts/check_locales.py --audit-marked
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

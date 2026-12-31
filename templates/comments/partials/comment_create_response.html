@@ -1,7 +1,8 @@
+{% load i18n %}
 <div id="comment-form-container">
     <div class="card border-0 shadow-sm">
         <div class="card-body p-4">
-            <h2 class="h5 mb-3">Add comment</h2>
+            <h2 class="h5 mb-3">{% translate "Add comment" %}</h2>
             {% if comment_form %}
                 <form action="{% url 'comment-create' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
                       method="post"
@@ -12,13 +13,13 @@
                     {% csrf_token %}
                     {{ comment_form.as_p }}
                     <button type="submit" class="btn btn-primary w-100 d-inline-flex justify-content-center align-items-center gap-2" hx-disabled-elt="this">
-                        <span>Add comment</span>
+                        <span>{% translate "Add comment" %}</span>
                         <span class="spinner-border spinner-border-sm htmx-indicator" role="status" aria-hidden="true"></span>
                     </button>
                 </form>
             {% else %}
                 <p class="text-body-secondary mb-0">
-                    Comments are read-only while this task or its project is archived.
+                    {% translate "Comments are read-only while this task or its project is archived." %}
                 </p>
             {% endif %}
         </div>
@@ -29,6 +30,6 @@
     {% include "comments/partials/comment_item.html" with comment=comment can_delete_comment=True %}
 </div>
 
-<span id="comments-count" class="text-body-secondary small" hx-swap-oob="true">{{ comments_count }} total</span>
+<span id="comments-count" class="text-body-secondary small" hx-swap-oob="true">{% blocktranslate with count=comments_count %}{{ count }} total{% endblocktranslate %}</span>
 
 <div id="no-comments-message" hx-swap-oob="delete"></div>

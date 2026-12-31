@@ -3,6 +3,7 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import redirect
+from django.utils.translation import gettext as _
 from django.views import View
 from django.views.generic import FormView, TemplateView
 
@@ -13,6 +14,7 @@ from core.permissions import (
     can_transfer_workspace_ownership,
     can_view_invitation,
 )
+from core.ui_i18n import localize_ui_error
 from workspaces.forms import (
     InvitationCreateForm,
     MembershipRoleUpdateForm,
@@ -52,7 +54,7 @@ class WorkspaceAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Workspace.DoesNotExist as exc:
-            raise Http404("Workspace not found.") from exc
+            raise Http404(_("Workspace not found.")) from exc
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -79,7 +81,7 @@ class WorkspaceCreateView(LoginRequiredMixin, FormView):
             owner=self.request.user,
             name=form.cleaned_data["name"],
         )
-        messages.success(self.request, "Workspace created.")
+        messages.success(self.request, _("Workspace created."))
         return redirect("workspace-detail", slug=workspace.slug)
 
 
@@ -129,7 +131,7 @@ class WorkspaceMembersView(WorkspaceAccessMixin, FormView):
 
     def form_valid(self, form):
         if not can_manage_invitations(workspace=self.workspace, user=self.request.user):
-            form.add_error(None, "Invitation creation requires admin access.")
+            form.add_error(None, _("Invitation creation requires admin access."))
             return self.form_invalid(form)
 
         try:
@@ -140,10 +142,10 @@ class WorkspaceMembersView(WorkspaceAccessMixin, FormView):
                 invited_by=self.request.user,
             )
         except DomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, localize_ui_error(exc))
             return self.form_invalid(form)
 
-        messages.success(self.request, "Invitation created.")
+        messages.success(self.request, _("Invitation created."))
         return redirect("workspace-members", slug=self.workspace.slug)
 
 
@@ -162,10 +164,10 @@ class WorkspaceMembershipRoleUpdateView(WorkspaceAccessMixin, FormView):
                 actor=self.request.user,
             )
         except (Membership.DoesNotExist, DomainError) as exc:
-            messages.error(self.request, str(exc))
+            messages.error(self.request, localize_ui_error(exc))
             return redirect("workspace-members", slug=self.workspace.slug)
 
-        messages.success(self.request, "Membership role updated.")
+        messages.success(self.request, _("Membership role updated."))
         return redirect("workspace-members", slug=self.workspace.slug)
 
 
@@ -178,10 +180,10 @@ class WorkspaceMembershipRemoveView(WorkspaceAccessMixin, View):
             )
             remove_membership(membership=membership, actor=request.user)
         except (Membership.DoesNotExist, DomainError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, localize_ui_error(exc))
             return redirect("workspace-members", slug=self.workspace.slug)
 
-        messages.success(request, "Membership removed.")
+        messages.success(request, _("Membership removed."))
         return redirect("workspace-members", slug=self.workspace.slug)
 
 
@@ -194,10 +196,10 @@ class WorkspaceInvitationRevokeView(WorkspaceAccessMixin, View):
             )
             revoke_invitation(invitation=invitation, actor=request.user)
         except (Invitation.DoesNotExist, DomainError) as exc:
-            messages.error(request, str(exc))
+            messages.error(request, localize_ui_error(exc))
             return redirect("workspace-members", slug=self.workspace.slug)
 
-        messages.success(request, "Invitation revoked.")
+        messages.success(request, _("Invitation revoked."))
         return redirect("workspace-members", slug=self.workspace.slug)
 
 
@@ -216,10 +218,10 @@ class WorkspaceOwnershipTransferView(WorkspaceAccessMixin, FormView):
                 actor=self.request.user,
             )
         except (Membership.DoesNotExist, DomainError) as exc:
-            messages.error(self.request, str(exc))
+            messages.error(self.request, localize_ui_error(exc))
             return redirect("workspace-members", slug=self.workspace.slug)
 
-        messages.success(self.request, "Workspace ownership transferred.")
+        messages.success(self.request, _("Workspace ownership transferred."))
         return redirect("workspace-members", slug=self.workspace.slug)
 
 
@@ -233,9 +235,9 @@ class InvitationAcceptView(LoginRequiredMixin, TemplateView):
         try:
             self.invitation = get_invitation_by_token(token=kwargs["token"])
         except Invitation.DoesNotExist as exc:
-            raise Http404("Invitation not found.") from exc
+            raise Http404(_("Invitation not found.")) from exc
         if not can_view_invitation(invitation=self.invitation, user=request.user):
-            raise Http404("Invitation not found.")
+            raise Http404(_("Invitation not found."))
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -247,14 +249,16 @@ class InvitationAcceptView(LoginRequiredMixin, TemplateView):
         try:
             accept_invitation(invitation=self.invitation, user=request.user)
         except DomainError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, localize_ui_error(exc))
             return redirect("invitation-accept", token=self.invitation.token)
 
         messages.success(
             request,
             (
-                f"You joined {self.invitation.workspace.name} as "
-                f"{self.invitation.get_role_display().lower()}."
+                _("You joined %(workspace)s as %(role)s.") % {
+                    "workspace": self.invitation.workspace.name,
+                    "role": _(self.invitation.get_role_display()).lower(),
+                }
             ),
         )
         return redirect("workspace-detail", slug=self.invitation.workspace.slug)

@@ -1,3 +1,4 @@
+{% load i18n %}
 {% load core_tags %}
 {% can_user_drag_task_cached task as may_change_status %}
 {% with status_context=status_context|default:"detail" %}
@@ -9,18 +10,18 @@
                         type="button"
                         data-bs-toggle="dropdown"
                         aria-expanded="false"
-                        title="Click to change status">
+                        title="{% translate "Click to change status" %}">
                     {% if task.status == "done" %}
-                        Done
+                        {% translate "Done" %}
                     {% elif task.status == "in_progress" %}
-                        In Progress
+                        {% translate "In Progress" %}
                     {% else %}
-                        To Do
+                        {% translate "To Do" %}
                     {% endif %}
                 </button>
                 <span id="task-status-spinner-{{ status_context }}-{{ task.id }}" class="spinner-border spinner-border-sm htmx-indicator ms-1" role="status" aria-hidden="true"></span>
                 <ul class="dropdown-menu shadow-sm">
-                    <li><h6 class="dropdown-header">Change Status</h6></li>
+                    <li><h6 class="dropdown-header">{% translate "Change Status" %}</h6></li>
                     <li>
                         <button class="dropdown-item d-flex align-items-center justify-content-between {% if task.status == 'todo' %}active{% endif %}"
                                 type="button"
@@ -32,7 +33,7 @@
                                 data-ttm-status-task="{{ task.id }}"
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
-                            <span>To Do</span>
+                            <span>{% translate "To Do" %}</span>
                             <span class="task-status-checkmark{% if task.status != 'todo' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
@@ -47,7 +48,7 @@
                                 data-ttm-status-task="{{ task.id }}"
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
-                            <span>In Progress</span>
+                            <span>{% translate "In Progress" %}</span>
                             <span class="task-status-checkmark{% if task.status != 'in_progress' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
@@ -62,31 +63,42 @@
                                 data-ttm-status-task="{{ task.id }}"
                                 hx-sync="#task-status-{{ status_context }}-{{ task.id }}:drop"
                                 hx-disabled-elt="this">
-                            <span>Done</span>
+                            <span>{% translate "Done" %}</span>
                             <span class="task-status-checkmark{% if task.status != 'done' %} d-none{% endif %}" aria-hidden="true">&#10003;</span>
                         </button>
                     </li>
                 </ul>
             </div>
+            <noscript>
+                <form method="post" action="{% url 'task-status-update' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}" class="d-flex flex-wrap gap-1 align-items-center">
+                    {% csrf_token %}<input type="hidden" name="task_id" value="{{ task.id }}">
+                    <select class="form-select form-select-sm" name="status" aria-label="{% blocktranslate with title=task.title %}Status for {{ title }}{% endblocktranslate %}">
+                        <option value="todo" {% if task.status == 'todo' %}selected{% endif %}>{% translate "To Do" %}</option>
+                        <option value="in_progress" {% if task.status == 'in_progress' %}selected{% endif %}>{% translate "In Progress" %}</option>
+                        <option value="done" {% if task.status == 'done' %}selected{% endif %}>{% translate "Done" %}</option>
+                    </select>
+                    <button class="btn btn-outline-primary btn-sm" type="submit">{% translate "Update status" %}</button>
+                </form>
+            </noscript>
         {% else %}
             {% if task.status == "done" %}
-                <span class="badge text-bg-success">Done</span>
+                <span class="badge text-bg-success">{% translate "Done" %}</span>
             {% elif task.status == "in_progress" %}
-                <span class="badge text-bg-primary">In Progress</span>
+                <span class="badge text-bg-primary">{% translate "In Progress" %}</span>
             {% else %}
-                <span class="badge text-bg-secondary">To Do</span>
+                <span class="badge text-bg-secondary">{% translate "To Do" %}</span>
             {% endif %}
         {% endif %}
     {% else %}
         {% if task.status == "done" %}
-            <span class="badge text-bg-success">Done</span>
+            <span class="badge text-bg-success">{% translate "Done" %}</span>
         {% elif task.status == "in_progress" %}
-            <span class="badge text-bg-primary">In Progress</span>
+            <span class="badge text-bg-primary">{% translate "In Progress" %}</span>
         {% else %}
-            <span class="badge text-bg-secondary">To Do</span>
+            <span class="badge text-bg-secondary">{% translate "To Do" %}</span>
         {% endif %}
         {% if task.is_archived %}
-            <span class="badge text-bg-warning ms-1" title="Task is archived">Archived</span>
+            <span class="badge text-bg-warning ms-1" title="{% translate "Task is archived" %}">{% translate "Archived" %}</span>
         {% endif %}
     {% endif %}
 </div>

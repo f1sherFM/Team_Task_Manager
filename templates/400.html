@@ -1,0 +1,17 @@
+{% load i18n static %}
+{% get_current_language as LANGUAGE_CODE %}
+<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% translate "Invalid request" %} | {% translate "Team Task Manager" %}</title>
+</head>
+<body>
+    <main>
+        <h1>{% translate "Invalid request" %}</h1>
+        <p>{% translate "Check the request and try again." %}</p>
+        <p><a href="{% url 'home' %}">{% translate "Return to home" %}</a></p>
+    </main>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{% load i18n static %}
+{% get_current_language as LANGUAGE_CODE %}
+<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% translate "Server error" %} | {% translate "Team Task Manager" %}</title>
+</head>
+<body>
+    <main>
+        <h1>{% translate "Server error" %}</h1>
+        <p>{% translate "Something went wrong. Please try again later." %}</p>
+        <p><a href="{% url 'home' %}">{% translate "Return to home" %}</a></p>
+    </main>
+</body>
+</html>

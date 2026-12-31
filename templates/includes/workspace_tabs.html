@@ -1,16 +1,17 @@
-<div class="ttm-subnav mb-4">
+{% load i18n %}
+<nav class="ttm-subnav mb-4" aria-label="{% translate "Workspace sections" %}">
     <div class="d-flex flex-wrap gap-2">
-        <a class="ttm-subnav-link {% if active_section == 'overview' %}is-active{% endif %}" href="{% url 'workspace-detail' slug=workspace.slug %}">
-            Overview
+        <a class="ttm-subnav-link {% if active_section == 'overview' %}is-active{% endif %}" {% if active_section == 'overview' %}aria-current="page"{% endif %} href="{% url 'workspace-detail' slug=workspace.slug %}">
+            {% translate "Overview" %}
         </a>
-        <a class="ttm-subnav-link {% if active_section == 'projects' %}is-active{% endif %}" href="{% url 'workspace-project-list' workspace_slug=workspace.slug %}">
-            Projects
+        <a class="ttm-subnav-link {% if active_section == 'projects' %}is-active{% endif %}" {% if active_section == 'projects' %}aria-current="page"{% endif %} href="{% url 'workspace-project-list' workspace_slug=workspace.slug %}">
+            {% translate "Projects" %}
         </a>
-        <a class="ttm-subnav-link {% if active_section == 'members' %}is-active{% endif %}" href="{% url 'workspace-members' slug=workspace.slug %}">
-            Members
+        <a class="ttm-subnav-link {% if active_section == 'members' %}is-active{% endif %}" {% if active_section == 'members' %}aria-current="page"{% endif %} href="{% url 'workspace-members' slug=workspace.slug %}">
+            {% translate "Members" %}
         </a>
-        <a class="ttm-subnav-link {% if active_section == 'activity' %}is-active{% endif %}" href="{% url 'workspace-activity' slug=workspace.slug %}">
-            Activity
+        <a class="ttm-subnav-link {% if active_section == 'activity' %}is-active{% endif %}" {% if active_section == 'activity' %}aria-current="page"{% endif %} href="{% url 'workspace-activity' slug=workspace.slug %}">
+            {% translate "Activity" %}
         </a>
     </div>
-</div>
+</nav>

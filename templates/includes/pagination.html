@@ -1,19 +1,20 @@
+{% load i18n %}
 {% load core_tags %}
 {% if page_obj and page_obj.has_other_pages %}
-<nav aria-label="Page navigation" class="mt-4">
+<nav aria-label="{% translate "Page navigation" %}" class="mt-4">
     <ul class="pagination justify-content-center mb-0">
         {% if page_obj.has_previous %}
             <li class="page-item">
                 <a class="page-link"
                    href="?{% if pagination_filter_form %}{{ pagination_query }}page={{ page_obj.previous_page_number }}{% else %}{% url_replace page=page_obj.previous_page_number %}{% endif %}"
                    {% if htmx_target %}hx-get="?{% if pagination_filter_form %}page={{ page_obj.previous_page_number }}{% else %}{% url_replace page=page_obj.previous_page_number %}{% endif %}" {% if pagination_filter_form %}hx-include="{{ pagination_filter_form }}" hx-sync="{{ pagination_filter_form }}:replace"{% endif %} hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}
-                   aria-label="Previous">
-                    &laquo; Previous
+                   aria-label="{% translate "Previous" %}">
+                    {% translate "&laquo; Previous" %}
                 </a>
             </li>
         {% else %}
             <li class="page-item disabled">
-                <span class="page-link">&laquo; Previous</span>
+                <span class="page-link">{% translate "&laquo; Previous" %}</span>
             </li>
         {% endif %}
 
@@ -38,13 +39,13 @@
                 <a class="page-link"
                    href="?{% if pagination_filter_form %}{{ pagination_query }}page={{ page_obj.next_page_number }}{% else %}{% url_replace page=page_obj.next_page_number %}{% endif %}"
                    {% if htmx_target %}hx-get="?{% if pagination_filter_form %}page={{ page_obj.next_page_number }}{% else %}{% url_replace page=page_obj.next_page_number %}{% endif %}" {% if pagination_filter_form %}hx-include="{{ pagination_filter_form }}" hx-sync="{{ pagination_filter_form }}:replace"{% endif %} hx-target="{{ htmx_target }}" hx-swap="outerHTML" hx-push-url="true"{% endif %}
-                   aria-label="Next">
-                    Next &raquo;
+                   aria-label="{% translate "Next" %}">
+                    {% translate "Next &raquo;" %}
                 </a>
             </li>
         {% else %}
             <li class="page-item disabled">
-                <span class="page-link">Next &raquo;</span>
+                <span class="page-link">{% translate "Next &raquo;" %}</span>
             </li>
         {% endif %}
     </ul>
