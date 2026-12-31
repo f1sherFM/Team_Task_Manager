@@ -518,6 +518,7 @@ class InvitationSerializer(serializers.ModelSerializer):
             "created_at",
             "expires_at",
             "accepted_at",
+            "state",
         )
         read_only_fields = (
             "token",
@@ -526,6 +527,7 @@ class InvitationSerializer(serializers.ModelSerializer):
             "created_at",
             "expires_at",
             "accepted_at",
+            "state",
         )
 
     def create(self, validated_data):

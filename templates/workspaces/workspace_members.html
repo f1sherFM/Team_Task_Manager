@@ -80,7 +80,7 @@
             {% if can_manage_invitations %}
                 <div class="card border-0 shadow-sm mb-4">
                     <div class="card-body">
-                        <h2 class="h5 mb-3">Pending invitations</h2>
+                        <h2 class="h5 mb-3">Invitation history</h2>
                         <div class="d-grid gap-3">
                             {% for invitation in invitations %}
                                 <div class="border rounded-3 p-3">
@@ -89,13 +89,17 @@
                                         {{ invitation.get_role_display }} invited by {{ invitation.invited_by.username }}
                                     </div>
                                     <div class="small text-body-secondary">
-                                        {% if invitation.accepted_at %}
+                                        {% if invitation.state == "accepted" %}
                                             Accepted {{ invitation.accepted_at|date:"M j, Y H:i" }}
+                                        {% elif invitation.state == "superseded" %}
+                                            Superseded {{ invitation.superseded_at|date:"M j, Y H:i" }}
+                                        {% elif invitation.state == "expired" %}
+                                            Expired {{ invitation.expires_at|date:"M j, Y H:i" }}
                                         {% else %}
                                             Expires {{ invitation.expires_at|date:"M j, Y H:i" }}
                                         {% endif %}
                                     </div>
-                                    {% if not invitation.accepted_at %}
+                                    {% if invitation.state == "pending" %}
                                         <div class="small mt-2">
                                             Accept link:
                                             <a href="{% url 'invitation-accept' token=invitation.token %}">

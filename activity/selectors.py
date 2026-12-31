@@ -25,7 +25,7 @@ def filter_activity_logs(
     queryset: QuerySet[ActivityLog],
     *,
     workspace_slug: str | None = None,
-    actor_id: str | None = None,
+    actor_id: int | None = None,
     action: str | None = None,
     target_type: str | None = None,
 ) -> QuerySet[ActivityLog]:

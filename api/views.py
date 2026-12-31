@@ -184,6 +184,18 @@ class CommentViewSet(
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+def _activity_actor_id(request):
+    raw = request.query_params.get("actor")
+    if raw is None:
+        return None
+    # Match the integer IDs returned by the user endpoints; never send an
+    # unbounded integer (or a username) into an ORM foreign-key lookup.
+    value = raw.lstrip("0")
+    if not value.isascii() or not value.isdecimal() or len(value) > 19 or int(value) > 2**63 - 1:
+        raise ValidationError({"actor": "Expected a positive integer user ID."})
+    return int(value)
+
+
 class ActivityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     serializer_class = ActivityLogSerializer
     permission_classes = [IsAuthenticated]
@@ -194,7 +206,7 @@ class ActivityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         return filter_activity_logs(
             get_user_activity(self.request.user),
             workspace_slug=self.request.query_params.get("workspace"),
-            actor_id=self.request.query_params.get("actor"),
+            actor_id=_activity_actor_id(self.request),
             action=self.request.query_params.get("action"),
             target_type=self.request.query_params.get("target_type"),
         )
@@ -216,7 +228,7 @@ class WorkspaceActivityAPIView(generics.ListAPIView):
             raise Http404("Workspace not found.") from exc
         return filter_activity_logs(
             get_workspace_activity(workspace),
-            actor_id=self.request.query_params.get("actor"),
+            actor_id=_activity_actor_id(self.request),
             action=self.request.query_params.get("action"),
             target_type=self.request.query_params.get("target_type"),
         )

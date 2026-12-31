@@ -13,7 +13,7 @@ def get_home_dashboard(*, user) -> dict:
     today = timezone.localdate()
 
     workspace_queryset = (
-        Workspace.objects.filter(memberships__user=user)
+        Workspace.objects.filter(pk__in=user.workspace_memberships.values("workspace_id"))
         .select_related("owner")
         .annotate(
             project_count=Count("projects", distinct=True),
@@ -29,7 +29,7 @@ def get_home_dashboard(*, user) -> dict:
         .order_by("-created_at")
     )
     task_queryset = (
-        Task.objects.filter(project__workspace__memberships__user=user)
+        Task.objects.filter(project__workspace__memberships__user=user, is_archived=False)
         .select_related("project", "project__workspace", "assignee")
         .distinct()
         .order_by("due_date", "-created_at")
@@ -41,7 +41,7 @@ def get_home_dashboard(*, user) -> dict:
         .order_by("-created_at")
     )
     invitation_queryset = (
-        get_user_managed_invitations(user).filter(accepted_at__isnull=True)
+        get_user_managed_invitations(user).active()
         .distinct()
         .order_by("expires_at")
     )

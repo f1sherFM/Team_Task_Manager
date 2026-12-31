@@ -64,7 +64,18 @@ class Membership(models.Model):
         return f"{self.user} @ {self.workspace} ({self.role})"
 
 
+class InvitationQuerySet(models.QuerySet):
+    def active(self, *, at=None):
+        return self.filter(
+            accepted_at__isnull=True,
+            superseded_at__isnull=True,
+            expires_at__gt=timezone.now() if at is None else at,
+        )
+
+
 class Invitation(models.Model):
+    objects = InvitationQuerySet.as_manager()
+
     workspace = models.ForeignKey(
         Workspace,
         on_delete=models.CASCADE,
@@ -81,15 +92,25 @@ class Invitation(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField(default=default_invitation_expiry)
     accepted_at = models.DateTimeField(blank=True, null=True)
+    superseded_at = models.DateTimeField(blank=True, null=True, editable=False)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
                 fields=("workspace", "email"),
-                name="unique_workspace_invitation_email",
+                condition=models.Q(accepted_at__isnull=True, superseded_at__isnull=True),
+                name="unique_workspace_pending_invitation",
             ),
         ]
         ordering = ("-created_at",)
+
+    @property
+    def state(self) -> str:
+        if self.accepted_at is not None:
+            return "accepted"
+        if self.superseded_at is not None:
+            return "superseded"
+        return "pending" if self.expires_at > timezone.now() else "expired"
 
     def __str__(self) -> str:
         return f"{self.email} -> {self.workspace}"

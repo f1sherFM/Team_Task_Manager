@@ -51,7 +51,12 @@ The UI is intentionally lightweight, but the project includes a polished server-
 ## Current Capabilities
 
 - workspace creation and membership-based access control
-- invitation creation, acceptance, and revocation
+- invitation creation, acceptance, and revocation (one live invite per workspace/email;
+  accepted and superseded tokens cannot be used again)
+- membership removal requires reassigning or clearing that user's tasks in the workspace
+  first, including archived tasks (restore them to change their assignment). This leaves
+  historical creators, comment authors and invitation records intact. Membership today is
+  evidence of current access, not of who was a member when an old record was created.
 - role management for `owner`, `admin`, and `member`
 - explicit workspace ownership transfer
 - project archiving and unarchiving
@@ -604,3 +609,11 @@ The workflow:
 - runs a dedicated `django-check` job with migration drift checks
 - runs PostgreSQL-backed tests
 - enforces `85%` total coverage and publishes a coverage artifact from a separate coverage job
+
+### Rolling back invitation history
+
+Before deploying workspaces migration `0003_preserve_invitation_history`, back up the
+database and verify you can restore it. Existing tokens are preserved on upgrade. Once
+a workspace has multiple invitations for the same email, the old schema cannot store
+that history. The reverse migration refuses this downgrade without deleting any data;
+quiesce writes and restore the pre-upgrade backup if a schema rollback is necessary.
