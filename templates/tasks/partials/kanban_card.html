@@ -1,3 +1,4 @@
+{% load i18n %}
 {% load core_tags %}
 {% can_user_drag_task_cached task as can_drag %}
 {% if is_new_card %}
@@ -19,14 +20,14 @@
             </h3>
             <div class="d-flex align-items-center gap-1">
                 {% if task.priority == "high" %}
-                    <span class="badge text-bg-danger" style="font-size: 0.7rem;">High</span>
+                    <span class="badge text-bg-danger" style="font-size: 0.7rem;">{% translate "High" %}</span>
                 {% elif task.priority == "medium" %}
-                    <span class="badge text-bg-warning" style="font-size: 0.7rem;">Medium</span>
+                    <span class="badge text-bg-warning" style="font-size: 0.7rem;">{% translate "Medium" %}</span>
                 {% else %}
-                    <span class="badge text-bg-light border text-dark" style="font-size: 0.7rem;">Low</span>
+                    <span class="badge text-bg-light border text-dark" style="font-size: 0.7rem;">{% translate "Low" %}</span>
                 {% endif %}
                 {% if can_drag %}
-                    <span class="kanban-drag-handle text-secondary" title="Drag to move column" style="cursor: grab;">
+                    <span class="kanban-drag-handle text-secondary" title="{% translate "Drag to move column" %}" style="cursor: grab;">
                         <svg class="bi" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
                             <path d="M7 2a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m5-11a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m0 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/>
                         </svg>
@@ -53,18 +54,18 @@
 
         <div class="d-flex flex-wrap align-items-center gap-2 pt-2 border-top">
             <span class="badge text-bg-light border text-secondary" style="font-size: 0.72rem;">
-                {{ task.assignee.username|default:"Unassigned" }}
+                {{ task.assignee.username|default:_("Unassigned") }}
             </span>
             {% with progress=task|checklist_progress %}
                 {% if progress %}
-                    <span class="badge text-bg-light border text-muted" style="font-size: 0.72rem;" title="Checklist progress">
-                        Checklist {{ progress }}
+                    <span class="badge text-bg-light border text-muted" style="font-size: 0.72rem;" title="{% translate "Checklist progress" %}">
+                        {% translate "Checklist" %} {{ progress }}
                     </span>
                 {% endif %}
             {% endwith %}
             {% if task.due_date %}
-                <span class="kanban-task-due-date small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" style="font-size: 0.75rem;" title="Due date{% if task|is_task_overdue %} (Overdue!){% endif %}">
-                    {% if task|is_task_overdue %}Overdue · {% else %}Due {% endif %}{{ task.due_date|date:"M j" }}
+                <span class="kanban-task-due-date small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" style="font-size: 0.75rem;" title="{% if task|is_task_overdue %}{% translate 'Due date (Overdue!)' %}{% else %}{% translate 'Due date' %}{% endif %}">
+                    {% if task|is_task_overdue %}{% translate "Overdue ·" %} {% else %}{% translate "Due" %} {% endif %}{{ task.due_date|date:_("M j") }}
                 </span>
             {% endif %}
         </div>
@@ -76,7 +77,7 @@
             <a href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}"
                class="btn btn-sm btn-link p-0 text-decoration-none text-body-secondary"
                style="font-size: 0.75rem;">
-                Details &rarr;
+                {% translate "Details &rarr;" %}
             </a>
         </div>
     </div>

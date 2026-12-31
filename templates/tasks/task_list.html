@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Tasks | {{ project.name }}{% endblock %}
+{% block title %}{% translate "Tasks |" %} {{ project.name }}{% endblock %}
 
 {% block content %}
 <section class="py-2">
@@ -9,10 +10,10 @@
     {% endwith %}
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h1 class="mb-1">Tasks in {{ project.name }}</h1>
-            <p class="text-body-secondary mb-0">Track status, priority, assignee, and due dates for this project.</p>
+            <h1 class="mb-1">{% blocktranslate with name=project.name %}Tasks in {{ name }}{% endblocktranslate %}</h1>
+            <p class="text-body-secondary mb-0">{% translate "Track status, priority, assignee, and due dates for this project." %}</p>
         </div>
-        <a class="btn btn-outline-secondary" href="{% url 'project-detail' workspace_slug=project.workspace.slug project_slug=project.slug %}">Back to project</a>
+        <a class="btn btn-outline-secondary" href="{% url 'project-detail' workspace_slug=project.workspace.slug project_slug=project.slug %}">{% translate "Back to project" %}</a>
     </div>
 
     <!-- Search and Filter Bar -->
@@ -22,7 +23,7 @@
 
     {% if is_project_archived %}
         <div class="alert alert-warning border shadow-sm mb-4">
-            This project is archived. Tasks remain visible, but task creation and edits are disabled.
+            {% translate "This project is archived. Tasks remain visible, but task creation and edits are disabled." %}
         </div>
     {% endif %}
 

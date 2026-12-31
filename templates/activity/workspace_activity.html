@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load i18n core_tags %}
 
-{% block title %}Activity | {{ workspace.name }}{% endblock %}
+{% block title %}{% translate "Activity |" %} {{ workspace.name }}{% endblock %}
 
 {% block content %}
 <section class="py-2">
@@ -9,10 +10,10 @@
     {% endwith %}
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h1 class="mb-1">Activity for {{ workspace.name }}</h1>
-            <p class="text-body-secondary mb-0">Newest events first, recorded from domain services.</p>
+            <h1 class="mb-1">{% blocktranslate with name=workspace.name %}Activity for {{ name }}{% endblocktranslate %}</h1>
+            <p class="text-body-secondary mb-0">{% translate "Newest events first, recorded from domain services." %}</p>
         </div>
-        <a class="btn btn-outline-secondary" href="{% url 'workspace-detail' slug=workspace.slug %}">Back to workspace</a>
+        <a class="btn btn-outline-secondary" href="{% url 'workspace-detail' slug=workspace.slug %}">{% translate "Back to workspace" %}</a>
     </div>
 
     <div class="card border-0 shadow-sm">
@@ -23,32 +24,31 @@
                         <div>
                             <div class="fw-semibold mb-1">
                                 {% if entry.action == "task_created" %}
-                                    Task Created
+                                    {% translate "Task Created" %}
                                 {% elif entry.action == "task_assigned" %}
-                                    Task Assigned
+                                    {% translate "Task Assigned" %}
                                 {% elif entry.action == "task_status_changed" %}
-                                    Task Status Changed
+                                    {% translate "Task Status Changed" %}
                                 {% elif entry.action == "comment_added" %}
-                                    Comment Added
+                                    {% translate "Comment Added" %}
                                 {% elif entry.action == "project_archived" %}
-                                    Project Archived
+                                    {% translate "Project Archived" %}
                                 {% elif entry.action == "project_unarchived" %}
-                                    Project Restored
+                                    {% translate "Project Restored" %}
                                 {% else %}
-                                    {{ entry.action }}
+                                    {{ entry.action|action_label }}
                                 {% endif %}
                             </div>
                             <div class="text-body-secondary small">
-                                by {{ entry.actor.username|default:"system" }}
-                                for {{ entry.target_type|title }} #{{ entry.target_id }}
+                                {% blocktranslate with actor=entry.actor.username|default:_("system") target=entry.target_type|target_label id=entry.target_id %}by {{ actor }} for {{ target }} #{{ id }}{% endblocktranslate %}
                             </div>
                         </div>
-                        <div class="small text-body-secondary">{{ entry.created_at|date:"M j, Y H:i" }}</div>
+                        <div class="small text-body-secondary">{{ entry.created_at|date:_("M j, Y H:i") }}</div>
                     </div>
                 </div>
             {% empty %}
                 <div class="list-group-item px-4 py-5 text-center">
-                    <div class="text-body-secondary">No activity recorded.</div>
+                    <div class="text-body-secondary">{% translate "No activity recorded." %}</div>
                 </div>
             {% endfor %}
         </div>

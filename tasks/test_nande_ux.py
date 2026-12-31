@@ -101,4 +101,4 @@ class NandeUXTests(TestCase):
         archive_task(task=self.task, actor=self.owner)
         response = self.client.get(self.list_url, {"is_archived": "1"})
         self.assertNotContains(response, "Overdue ·")
-        self.assertNotContains(response, "(Overdue!)")
+        self.assertNotContains(response, 'title="Due date (Overdue!)"')

@@ -18,7 +18,7 @@ function classes(...initial) {
     return {add: value => set.add(value), remove: value => set.delete(value), contains: value => set.has(value)};
 }
 function fixture({view = 'list', userId = '7', projectId = '31', savedSession = storage(), multiple = false,
-    localStorageOverride = null} = {}) {
+    localStorageOverride = null, locale = 'en', translations = {}} = {}) {
     const events = {};
     const requests = [];
     const toasts = [];
@@ -61,6 +61,7 @@ function fixture({view = 'list', userId = '7', projectId = '31', savedSession = 
     let list = makeListForm();
     ids['task-create-form'] = list.form;
     const document = {
+        documentElement: {lang: locale},
         getElementById: id => ids[id] || null,
         querySelector: selector => selector.includes('done') && done ? done.toggle : selector.startsWith('.btn-toggle-quick-add') ? active.toggle : null,
         querySelectorAll: selector => selector === '.kanban-quick-add-form form' ? [active.form, ...(done ? [done.form] : [])] : [],
@@ -71,7 +72,7 @@ function fixture({view = 'list', userId = '7', projectId = '31', savedSession = 
         document, localStorage, sessionStorage: savedSession,
         window: {location: {pathname: '/workspace/project/tasks/'},
             htmx: {ajax: (...args) => {requests.push(args);}, trigger: (...args) => refreshes.push(args)},
-            ttm: {showToast: (...args) => toasts.push(args)}},
+            ttm: {showToast: (...args) => toasts.push(args), translate: (key, fallback) => translations[key] || fallback}},
         setTimeout, URLSearchParams, FormData: class {entries() {return []; } [Symbol.iterator]() {return this.entries()[Symbol.iterator]();}},
     });
     function emit(name, event = {}) {for (const handler of events[name] || []) handler(event);}
@@ -582,8 +583,27 @@ test('history restoration reloads entire document instead of restoring cached HT
     const app = fs.readFileSync(path.join(__dirname, '../../static/js/app.js'), 'utf8');
     const config = {};
     const localStorage = storage({'htmx-history-cache':'private'});
-    vm.runInNewContext(app, {window:{htmx:{config}}, localStorage,document:{addEventListener(){}}});
+    vm.runInNewContext(app, {window:{htmx:{config}}, localStorage,document:{getElementById: () => null, addEventListener(){}}});
     assert.equal(config.historyCacheSize, 0);
     assert.equal(config.refreshOnHistoryMiss, true);
     assert.equal(localStorage.getItem('htmx-history-cache'), null);
+});
+
+test('Russian task counters use all three plural forms and update after an HTMX swap', () => {
+    const f = fixture({locale: 'ru', translations: {
+        result_one: 'Найдена %(count)s задача',
+        result_few: 'Найдено %(count)s задачи',
+        result_many: 'Найдено %(count)s задач',
+    }});
+    f.ids['task-result-count'] = {textContent: ''};
+    for (const status of ['todo', 'in_progress', 'done']) {
+        f.ids['column-count-' + status] = {textContent: '0'};
+    }
+    for (const [count, expected] of [[0, 'Найдено 0 задач'], [1, 'Найдена 1 задача'],
+        [2, 'Найдено 2 задачи'], [5, 'Найдено 5 задач'], [11, 'Найдено 11 задач'],
+        [21, 'Найдена 21 задача'], [24, 'Найдено 24 задачи']]) {
+        f.ids['column-count-todo'].textContent = String(count);
+        f.emit('DOMContentLoaded');
+        assert.equal(f.ids['task-result-count'].textContent, expected);
+    }
 });

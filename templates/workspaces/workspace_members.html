@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% load i18n core_tags %}
 
-{% block title %}Members | {{ workspace.name }}{% endblock %}
+{% block title %}{% translate "Members |" %} {{ workspace.name }}{% endblock %}
 
 {% block content %}
 <section class="py-2">
@@ -9,10 +10,10 @@
     {% endwith %}
     <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-            <h1 class="mb-1">Members of {{ workspace.name }}</h1>
-            <p class="text-body-secondary mb-0">Workspace access is managed through memberships, roles, and invitations.</p>
+            <h1 class="mb-1">{% blocktranslate with name=workspace.name %}Members of {{ name }}{% endblocktranslate %}</h1>
+            <p class="text-body-secondary mb-0">{% translate "Workspace access is managed through memberships, roles, and invitations." %}</p>
         </div>
-        <a class="btn btn-outline-secondary" href="{% url 'workspace-detail' slug=workspace.slug %}">Back to workspace</a>
+        <a class="btn btn-outline-secondary" href="{% url 'workspace-detail' slug=workspace.slug %}">{% translate "Back to workspace" %}</a>
     </div>
 
     <div class="row g-4">
@@ -22,10 +23,10 @@
                     <table class="table table-striped table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th>User</th>
-                                <th>Role</th>
-                                <th>Joined</th>
-                                <th class="text-end">Actions</th>
+                                <th>{% translate "User" %}</th>
+                                <th>{% translate "Role" %}</th>
+                                <th>{% translate "Joined" %}</th>
+                                <th class="text-end">{% translate "Actions" %}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -34,40 +35,40 @@
                                     <td class="fw-medium">{{ membership.user.username }}</td>
                                     <td>
                                         {% if membership.role == "owner" %}
-                                            <span class="badge text-bg-dark">Owner</span>
+                                            <span class="badge text-bg-dark">{% translate "Owner" %}</span>
                                         {% elif membership.role == "admin" %}
-                                            <span class="badge text-bg-info">Admin</span>
+                                            <span class="badge text-bg-info">{% translate "Admin" %}</span>
                                         {% else %}
-                                            <span class="badge text-bg-secondary">Member</span>
+                                            <span class="badge text-bg-secondary">{% translate "Member" %}</span>
                                         {% endif %}
                                     </td>
-                                    <td class="text-body-secondary">{{ membership.joined_at|date:"M j, Y" }}</td>
+                                    <td class="text-body-secondary">{{ membership.joined_at|date:_("M j, Y") }}</td>
                                     <td class="text-end">
                                         {% if membership.id in manageable_membership_ids %}
                                             <div class="d-flex flex-wrap justify-content-end gap-2">
                                                 <form method="post" action="{% url 'workspace-membership-role-update' slug=workspace.slug membership_id=membership.id %}" class="d-flex gap-2">
                                                     {% csrf_token %}
-                                                    <select name="role" class="form-select form-select-sm" aria-label="Role for {{ membership.user.username }}">
-                                                        <option value="admin" {% if membership.role == "admin" %}selected{% endif %}>Admin</option>
-                                                        <option value="member" {% if membership.role == "member" %}selected{% endif %}>Member</option>
+                                                    <select name="role" class="form-select form-select-sm" aria-label="{% blocktranslate with username=membership.user.username %}Role for {{ username }}{% endblocktranslate %}">
+                                                        <option value="admin" {% if membership.role == "admin" %}selected{% endif %}>{% translate "Admin" %}</option>
+                                                        <option value="member" {% if membership.role == "member" %}selected{% endif %}>{% translate "Member" %}</option>
                                                     </select>
-                                                    <button type="submit" class="btn btn-sm btn-outline-primary">Update</button>
+                                                    <button type="submit" class="btn btn-sm btn-outline-primary">{% translate "Update" %}</button>
                                                 </form>
                                                 <form method="post" action="{% url 'workspace-membership-remove' slug=workspace.slug membership_id=membership.id %}">
                                                     {% csrf_token %}
-                                                    <button type="submit" class="btn btn-sm btn-outline-danger">Remove</button>
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Remove" %}</button>
                                                 </form>
                                             </div>
                                         {% elif membership.role == "owner" %}
-                                            <span class="text-body-secondary small">Canonical owner</span>
+                                            <span class="text-body-secondary small">{% translate "Canonical owner" %}</span>
                                         {% else %}
-                                            <span class="text-body-secondary small">No actions</span>
+                                            <span class="text-body-secondary small">{% translate "No actions" %}</span>
                                         {% endif %}
                                     </td>
                                 </tr>
                             {% empty %}
                                 <tr>
-                                    <td colspan="4" class="text-center py-4 text-body-secondary">No members found.</td>
+                                    <td colspan="4" class="text-center py-4 text-body-secondary">{% translate "No members found." %}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -80,50 +81,50 @@
             {% if can_manage_invitations %}
                 <div class="card border-0 shadow-sm mb-4">
                     <div class="card-body">
-                        <h2 class="h5 mb-3">Invite teammate</h2>
+                        <h2 class="h5 mb-3">{% translate "Invite teammate" %}</h2>
                         <form method="post" class="ttm-form">
                             {% csrf_token %}
                             {{ form.as_p }}
-                            <button type="submit" class="btn btn-primary">Send invite</button>
+                            <button type="submit" class="btn btn-primary">{% translate "Send invite" %}</button>
                         </form>
                     </div>
                 </div>
                 <div class="card border-0 shadow-sm mb-4">
                     <div class="card-body">
-                        <h2 class="h5 mb-3">Invitation history</h2>
+                        <h2 class="h5 mb-3">{% translate "Invitation history" %}</h2>
                         <div class="d-grid gap-3">
                             {% for invitation in invitations %}
                                 <div class="border rounded-3 p-3">
                                     <div class="fw-medium">{{ invitation.email }}</div>
                                     <div class="small text-body-secondary mb-2">
-                                        {{ invitation.get_role_display }} invited by {{ invitation.invited_by.username }}
+                                        {% blocktranslate with role=invitation.get_role_display|localized_label username=invitation.invited_by.username %}{{ role }} invited by {{ username }}{% endblocktranslate %}
                                     </div>
                                     <div class="small text-body-secondary">
                                         {% if invitation.state == "accepted" %}
-                                            Accepted {{ invitation.accepted_at|date:"M j, Y H:i" }}
+                                            {% translate "Accepted" %} {{ invitation.accepted_at|date:_("M j, Y H:i") }}
                                         {% elif invitation.state == "superseded" %}
-                                            Superseded {{ invitation.superseded_at|date:"M j, Y H:i" }}
+                                            {% translate "Superseded" %} {{ invitation.superseded_at|date:_("M j, Y H:i") }}
                                         {% elif invitation.state == "expired" %}
-                                            Expired {{ invitation.expires_at|date:"M j, Y H:i" }}
+                                            {% translate "Expired" %} {{ invitation.expires_at|date:_("M j, Y H:i") }}
                                         {% else %}
-                                            Expires {{ invitation.expires_at|date:"M j, Y H:i" }}
+                                            {% translate "Expires" %} {{ invitation.expires_at|date:_("M j, Y H:i") }}
                                         {% endif %}
                                     </div>
                                     {% if invitation.state == "pending" %}
                                         <div class="small mt-2 ttm-wrap">
-                                            Accept link:
+                                            {% translate "Accept link:" %}
                                             <a href="{% url 'invitation-accept' token=invitation.token %}">
                                                 {% url 'invitation-accept' token=invitation.token %}
                                             </a>
                                         </div>
                                         <form method="post" action="{% url 'workspace-invitation-revoke' slug=workspace.slug invitation_id=invitation.id %}" class="mt-3">
                                             {% csrf_token %}
-                                            <button type="submit" class="btn btn-sm btn-outline-danger">Revoke invitation</button>
+                                            <button type="submit" class="btn btn-sm btn-outline-danger">{% translate "Revoke invitation" %}</button>
                                         </form>
                                     {% endif %}
                                 </div>
                             {% empty %}
-                                <div class="text-body-secondary">No invitations yet.</div>
+                                <div class="text-body-secondary">{% translate "No invitations yet." %}</div>
                             {% endfor %}
                         </div>
                     </div>
@@ -133,18 +134,18 @@
             {% if can_transfer_workspace_ownership %}
                 <div class="card border-0 shadow-sm mt-4">
                     <div class="card-body">
-                        <h2 class="h5 mb-3">Transfer ownership</h2>
+                        <h2 class="h5 mb-3">{% translate "Transfer ownership" %}</h2>
                         <form method="post" action="{% url 'workspace-transfer-ownership' slug=workspace.slug %}" class="ttm-form">
                             {% csrf_token %}
-                            <label for="id_membership_id" class="form-label">New owner</label>
+                            <label for="id_membership_id" class="form-label">{% translate "New owner" %}</label>
                             <select name="membership_id" id="id_membership_id" class="form-select mb-3">
                                 {% for membership in memberships %}
                                     {% if membership.role != "owner" %}
-                                        <option value="{{ membership.id }}">{{ membership.user.username }} ({{ membership.get_role_display }})</option>
+                                        <option value="{{ membership.id }}">{{ membership.user.username }} ({{ membership.get_role_display|localized_label }})</option>
                                     {% endif %}
                                 {% endfor %}
                             </select>
-                            <button type="submit" class="btn btn-dark">Transfer ownership</button>
+                            <button type="submit" class="btn btn-dark">{% translate "Transfer ownership" %}</button>
                         </form>
                     </div>
                 </div>

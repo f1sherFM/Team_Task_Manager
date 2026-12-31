@@ -1,3 +1,4 @@
+{% load i18n %}
 <div id="task-list-container">
     {% if is_cleared %}
         <div id="task-filter-wrapper" hx-swap-oob="innerHTML">
@@ -10,12 +11,12 @@
         {% empty %}
             <div class="col-12">
                 <div class="alert alert-light border shadow-sm text-center py-5 mb-0">
-                    <h2 class="h5 mb-2">No tasks found.</h2>
+                    <h2 class="h5 mb-2">{% translate "No tasks found." %}</h2>
                     <p class="text-body-secondary mb-3">
                         {% if current_filters.search or current_filters.status or current_filters.priority or current_filters.tag or current_filters.assignee or current_filters.is_overdue or current_filters.is_archived != "0" and current_filters.is_archived %}
-                            No tasks match your filter criteria. Try clearing the filters.
+                            {% translate "No tasks match your filter criteria. Try clearing the filters." %}
                         {% else %}
-                            Create the first task to start tracking work in this project.
+                            {% translate "Create the first task to start tracking work in this project." %}
                         {% endif %}
                     </p>
                     {% if current_filters.search or current_filters.status or current_filters.priority or current_filters.tag or current_filters.assignee or current_filters.is_overdue or current_filters.is_archived != "0" and current_filters.is_archived %}
@@ -26,7 +27,7 @@
                            hx-sync="#task-filter-form:replace"
                            hx-swap="outerHTML"
                            hx-push-url="{% url 'project-task-list' workspace_slug=project.workspace.slug project_slug=project.slug %}">
-                            Clear all filters
+                            {% translate "Clear all filters" %}
                         </a>
                     {% endif %}
                 </div>

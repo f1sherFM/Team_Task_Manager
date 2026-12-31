@@ -1,3 +1,4 @@
+{% load i18n %}
 {% for task in tasks %}
     {% include "tasks/partials/kanban_card.html" with task=task can_change_task_status=can_change_task_status is_workspace_admin=is_workspace_admin %}
 {% endfor %}
@@ -12,7 +13,7 @@
                 hx-swap="beforeend"
                 hx-indicator="#kanban-spinner-{{ status }}">
             <span id="kanban-spinner-{{ status }}" class="spinner-border spinner-border-sm htmx-indicator me-1" role="status"></span>
-            Load more ({{ remaining_count }} remaining)
+            {% blocktranslate with remaining=remaining_count %}Load more ({{ remaining }} remaining){% endblocktranslate %}
         </button>
     {% endif %}
 </div>

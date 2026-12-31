@@ -94,7 +94,7 @@ class NandeBrowserTests(StaticLiveServerTestCase):
             page.goto(self.live_server_url + reverse("login"))
             page.locator("#id_username").fill(self.user.username)
             page.locator("#id_password").fill("test-only-123")
-            page.locator("form button[type=submit]").click()
+            page.locator("main form button[type=submit]").click()
             page.goto(self.live_server_url)
             page.get_by_role("heading", name="Today", exact=True).wait_for()
 
@@ -188,3 +188,168 @@ class NandeBrowserTests(StaticLiveServerTestCase):
             no_overflow(native)
             browser.close()
         self.assertEqual(Task.objects.get(title="Quick task").status, "done")
+
+    def test_bilingual_pages_and_live_russian_kanban(self):
+        """Switch languages without JS and preserve localized HTMX/real task writes."""
+        from playwright.sync_api import sync_playwright
+
+        fixture_dir = os.getenv("TTM_BOOTSTRAP_DIR")
+        screenshot_dir = os.getenv("TTM_SCREENSHOT_DIR")
+        args = {
+            "workspace_slug": self.workspace.slug,
+            "project_slug": self.project.slug,
+        }
+        task = Task.objects.get(title="Review release notes")
+        urls = [
+            "/",
+            reverse("workspace-list"),
+            reverse("workspace-detail", kwargs={"slug": self.workspace.slug}),
+            reverse("workspace-members", kwargs={"slug": self.workspace.slug}),
+            reverse("workspace-activity", kwargs={"slug": self.workspace.slug}),
+            reverse("workspace-project-list", kwargs={"workspace_slug": self.workspace.slug}),
+            reverse("project-detail", kwargs=args),
+            self.task_url,
+            reverse("task-detail", kwargs={**args, "task_slug": task.slug}),
+            reverse("task-edit", kwargs={**args, "task_slug": task.slug}),
+        ]
+
+        def configure(context):
+            if fixture_dir:
+                fixtures = Path(fixture_dir)
+                for url, file, mime in [
+                    (
+                        "**/bootstrap@5.3.3/dist/css/bootstrap.min.css",
+                        "bootstrap-5.3.3.min.css",
+                        "text/css",
+                    ),
+                    (
+                        "**/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js",
+                        "bootstrap-5.3.3.bundle.min.js",
+                        "application/javascript",
+                    ),
+                ]:
+                    context.route(
+                        url,
+                        lambda route, _request, path=fixtures / file, mime=mime: route.fulfill(
+                            path=path, content_type=mime
+                        ),
+                    )
+
+        def verify_layout(page, lang):
+            self.assertEqual(page.locator("html").get_attribute("lang"), lang)
+            self.assertEqual(
+                page.locator(f'.ecosystem-switcher__language button[value="{lang}"]').get_attribute(
+                    "aria-pressed"
+                ),
+                "true",
+            )
+            self.assertTrue(
+                page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1"),
+                page.url,
+            )
+            self.assertEqual(page.locator(".ecosystem-switcher__app[aria-current=page]").count(), 1)
+            self.assertTrue(
+                page.locator(".ecosystem-switcher__language button").evaluate_all(
+                    "buttons => buttons.every(b => b.getBoundingClientRect().height >= 44)"
+                )
+            )
+
+        def capture(page, label):
+            if screenshot_dir:
+                folder = Path(screenshot_dir)
+                folder.mkdir(parents=True, exist_ok=True)
+                page.evaluate("window.scrollTo(0, 0)")
+                page.evaluate(
+                    "new Promise(resolve => requestAnimationFrame("
+                    "() => requestAnimationFrame(resolve)))"
+                )
+                page.screenshot(path=folder / f"{label}.png", full_page=True)
+
+        def login(page):
+            page.goto(self.live_server_url + reverse("login"))
+            page.locator("#id_username").fill(self.user.username)
+            page.locator("#id_password").fill("test-only-123")
+            page.locator("main form button[type=submit]").click()
+            page.goto(self.live_server_url)
+
+        def switch(page, lang):
+            page.locator(f'.ecosystem-switcher__language button[value="{lang}"]').click()
+            page.wait_for_load_state("domcontentloaded")
+            self.assertEqual(page.locator("html").get_attribute("lang"), lang)
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(
+                executable_path=os.getenv("TTM_CHROMIUM_PATH"),
+                args=["--no-sandbox", "--disable-dev-shm-usage"],
+            )
+            context = browser.new_context(viewport={"width": 320, "height": 900}, locale="en-US")
+            configure(context)
+            page = context.new_page()
+            page.goto(self.live_server_url)
+            verify_layout(page, "en")
+            page.get_by_role("heading", name="Keep team work moving.").wait_for()
+            switch(page, "ru")
+            verify_layout(page, "ru")
+            page.get_by_role("heading", name="Командная работа без остановок.").wait_for()
+            page.goto(self.live_server_url + reverse("signup"))
+            page.get_by_role("heading", name="Создайте аккаунт").wait_for()
+            verify_layout(page, "ru")
+            login(page)
+            page.get_by_role("heading", name="Сегодня", exact=True).wait_for()
+
+            for lang in ("ru", "en"):
+                switch(page, lang)
+                for width in (320, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    for url in urls:
+                        response = page.goto(self.live_server_url + url)
+                        self.assertEqual(response.status, 200, url)
+                        verify_layout(page, lang)
+                        if url in ("/", self.task_url):
+                            capture(
+                                page,
+                                f"ttm-{'today' if url == '/' else 'board'}-{lang}-{width}",
+                            )
+
+            # Locale switch must strip explicit language override but keep other filters.
+            page.goto(self.live_server_url + self.task_url + "?lang=ru&search=Review")
+            page.get_by_text("Найдена 1 задача", exact=True).wait_for()
+            switch(page, "en")
+            self.assertIn("search=Review", page.url)
+            self.assertNotIn("lang=ru", page.url)
+            page.get_by_text("1 task found", exact=True).wait_for()
+            switch(page, "ru")
+            page.get_by_text("Найдена 1 задача", exact=True).wait_for()
+            page.get_by_role("link", name="Сброс", exact=True).click()
+            page.get_by_text("Найдено 3 задачи", exact=True).wait_for()
+            page.locator(".btn-toggle-quick-add[data-status=todo]").click()
+            page.locator("#quick-title-todo").fill("Bilingual quick task")
+            page.locator("#quick-add-form-todo button[type=submit]").click()
+            page.get_by_text("Найдено 4 задачи", exact=True).wait_for()
+            page.get_by_text("Bilingual quick task", exact=True).first.wait_for()
+            context.close()
+
+            native_context = browser.new_context(
+                java_script_enabled=False, viewport={"width": 320, "height": 900}
+            )
+            configure(native_context)
+            native = native_context.new_page()
+            native.goto(self.live_server_url)
+            switch(native, "ru")
+            login(native)
+            native.goto(self.live_server_url + self.task_url)
+            self.assertTrue(native.locator("#task-list-view").is_visible())
+            native.locator("#task-search-input").fill("Bilingual quick task")
+            native.get_by_role("button", name="Применить фильтры").click()
+            native.get_by_text("Найдена 1 задача", exact=True).wait_for()
+            native.locator("#task-list-view").get_by_role(
+                "combobox", name="Статус задачи «Bilingual quick task»"
+            ).select_option("done")
+            native.get_by_role("button", name="Обновить статус").click()
+            native.get_by_role("heading", name="Bilingual quick task").wait_for()
+            verify_layout(native, "ru")
+            switch(native, "en")
+            native.get_by_role("heading", name="Task details").wait_for()
+            verify_layout(native, "en")
+            browser.close()
+        self.assertEqual(Task.objects.get(title="Bilingual quick task").status, "done")

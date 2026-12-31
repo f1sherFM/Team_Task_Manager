@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views.generic import FormView, View
 
 from comments.forms import CommentForm
@@ -9,6 +10,7 @@ from comments.models import Comment
 from comments.selectors import get_comment_by_id, get_task_comments
 from comments.services import add_comment, soft_delete_comment
 from core.exceptions import DomainError
+from core.ui_i18n import localize_ui_error
 from tasks.models import Task
 from tasks.selectors import get_project_task_by_slug
 
@@ -27,7 +29,7 @@ class CommentTaskAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Task.DoesNotExist as exc:
-            raise Http404("Task not found.") from exc
+            raise Http404(_("Task not found.")) from exc
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -64,7 +66,7 @@ class CommentCreateView(CommentTaskAccessMixin, FormView):
             )
         except DomainError as exc:
             if self.request.headers.get("HX-Request") == "true":
-                form.add_error(None, str(exc))
+                form.add_error(None, localize_ui_error(exc))
                 return render(
                     self.request,
                     "comments/partials/comment_form.html",
@@ -74,7 +76,7 @@ class CommentCreateView(CommentTaskAccessMixin, FormView):
                     },
                     status=200,
                 )
-            messages.error(self.request, str(exc))
+            messages.error(self.request, localize_ui_error(exc))
             return redirect(
                 "task-detail",
                 workspace_slug=self.task.project.workspace.slug,
@@ -96,7 +98,7 @@ class CommentCreateView(CommentTaskAccessMixin, FormView):
                 status=200,
             )
 
-        messages.success(self.request, "Comment added.")
+        messages.success(self.request, _("Comment added."))
         return redirect(
             "task-detail",
             workspace_slug=self.task.project.workspace.slug,
@@ -110,7 +112,7 @@ class CommentDeleteView(LoginRequiredMixin, View):
         try:
             comment = get_comment_by_id(comment_id=kwargs["comment_id"], user=request.user)
         except Comment.DoesNotExist as exc:
-            raise Http404("Comment not found.") from exc
+            raise Http404(_("Comment not found.")) from exc
 
         is_htmx = request.headers.get("HX-Request") == "true"
 
@@ -118,8 +120,8 @@ class CommentDeleteView(LoginRequiredMixin, View):
             comment = soft_delete_comment(comment=comment, actor=request.user)
         except DomainError as exc:
             if is_htmx:
-                return HttpResponse(str(exc), status=403)
-            messages.error(request, str(exc))
+                return HttpResponse(localize_ui_error(exc), status=403)
+            messages.error(request, localize_ui_error(exc))
             return redirect(
                 "task-detail",
                 workspace_slug=comment.task.project.workspace.slug,
@@ -137,7 +139,7 @@ class CommentDeleteView(LoginRequiredMixin, View):
                 },
             )
 
-        messages.success(request, "Comment deleted.")
+        messages.success(request, _("Comment deleted."))
         return redirect(
             "task-detail",
             workspace_slug=comment.task.project.workspace.slug,

@@ -36,6 +36,11 @@
         return csrfInput ? csrfInput.value : '';
     }
 
+    function tr(key, fallback) {
+        return window.ttm && typeof window.ttm.translate === 'function' ?
+            window.ttm.translate(key, fallback) : fallback;
+    }
+
     function showToast(message, type) {
         if (window.ttm && typeof window.ttm.showToast === 'function') {
             window.ttm.showToast(message, type);
@@ -258,13 +263,13 @@
         var dropdownBtn = cardEl.querySelector('.task-status-btn');
         if (dropdownBtn) {
             dropdownBtn.classList.remove('btn-secondary', 'btn-primary', 'btn-success');
-            var label = 'To Do';
+            var label = tr('todo', 'To Do');
             if (newStatus === 'done') {
                 dropdownBtn.classList.add('btn-success');
-                label = 'Done';
+                label = tr('done', 'Done');
             } else if (newStatus === 'in_progress') {
                 dropdownBtn.classList.add('btn-primary');
-                label = 'In Progress';
+                label = tr('in_progress', 'In Progress');
             } else {
                 dropdownBtn.classList.add('btn-secondary');
             }
@@ -298,7 +303,7 @@
             dueDate.classList.remove('fw-bold');
             dueDate.classList.add('text-body-secondary');
         }
-        dueDate.setAttribute('title', isOverdue ? 'Due date (Overdue!)' : 'Due date');
+        dueDate.setAttribute('title', isOverdue ? tr('overdue', 'Due date (Overdue!)') : tr('due', 'Due date'));
     }
 
     function syncListViewCard(taskId, newStatus) {
@@ -378,7 +383,7 @@
                     // Client-side permission check
                     if (itemEl.classList.contains('kanban-card-disabled')) {
                         revertCardPosition(itemEl, fromList, evt.oldIndex);
-                        showToast('Permission denied. You cannot change status of this task.', 'danger');
+                        showToast(tr('denied_status', 'Permission denied. You cannot change status of this task.'), 'danger');
                         return;
                     }
 
@@ -386,7 +391,7 @@
                     var taskId = itemEl.getAttribute('data-task-id');
                     if (!taskId || !/^[1-9][0-9]*$/.test(taskId)) {
                         revertCardPosition(itemEl, fromList, evt.oldIndex);
-                        showToast('Task identity is missing. Refreshing the board.', 'danger');
+                        showToast(tr('missing_identity', 'Task identity is missing. Refreshing the board.'), 'danger');
                         refreshBoardView();
                         return;
                     }
@@ -425,7 +430,7 @@
                         }
                         if (!response.ok) {
                             return response.text().then(function (text) {
-                                throw new Error(text || ('Error ' + response.status));
+                                throw new Error(text || tr('request_error', 'Error %(status)s').replace('%(status)s', String(response.status)));
                             });
                         }
                         var contentType = response.headers.get('content-type') || '';
@@ -472,14 +477,16 @@
                             checkEmptyPlaceholders();
                         }
 
-                        var errorMsg = 'Failed to update task status.';
+                        var errorMsg = tr('status_failed', 'Failed to update task status.');
                         if (err.message === 'STALE_TASK') {
-                            errorMsg = 'This card no longer matches the current task. Refreshing the board.';
+                            errorMsg = tr('stale_task', 'This card no longer matches the current task. Refreshing the board.');
                             requestBoardRefresh();
                         } else if (err.message === 'SESSION_EXPIRED') {
-                            errorMsg = 'Your session has expired. Please log in again to perform changes.';
+                            errorMsg = tr('session_expired', 'Your session has expired. Please log in again to perform changes.');
                         } else if (err.message === 'INVALID_RESPONSE') {
-                            errorMsg = 'Unexpected server response. Please refresh the page.';
+                            errorMsg = tr('unexpected_response', 'Unexpected server response. Please refresh the page.');
+                        } else if (err instanceof TypeError) {
+                            errorMsg = tr('network_error', 'Network error. Please check your connection.');
                         } else if (err.message && !err.message.startsWith('<')) {
                             errorMsg = err.message;
                         }
@@ -689,7 +696,7 @@
         if (!success) {
             // When storage is unavailable, keep every unsaved draft on this page.
             evt.preventDefault();
-            showToast('Session expired. Copy your unsaved task drafts before signing in again.', 'danger');
+            showToast(tr('drafts_expired', 'Session expired. Copy your unsaved task drafts before signing in again.'), 'danger');
         }
     }
 
@@ -743,7 +750,7 @@
         if (!id || !xhr) return false;
         if (pendingStatusChanges.has(id)) {
             evt.preventDefault();
-            showToast('Status update is still pending. Try again after it completes.', 'warning');
+            showToast(tr('pending_status', 'Status update is still pending. Try again after it completes.'), 'warning');
             return true;
         }
         var dropdown = source.closest('.dropdown');
@@ -794,7 +801,11 @@
         });
         if (counts.some(function (count) { return !Number.isInteger(count) || count < 0; })) return;
         var total = counts.reduce(function (a, b) { return a + b; }, 0);
-        var text = total + (total === 1 ? ' task found' : ' tasks found');
+        var language = document.documentElement ? document.documentElement.lang : 'en';
+        var category = new Intl.PluralRules(language || 'en').select(total);
+        var key = category === 'one' ? 'result_one' : category === 'few' ? 'result_few' : 'result_many';
+        var text = tr(key, total === 1 ? '%(count)s task found' : '%(count)s tasks found')
+            .replace('%(count)s', String(total));
         if (result.textContent !== text) result.textContent = text;
     }
 
@@ -854,7 +865,7 @@
         var key = draftKey(form);
         if (key && pendingQuickAddKeys.has(key)) {
             evt.preventDefault();
-            showToast('Task creation is still pending. Wait for its result before submitting again.', 'warning');
+            showToast(tr('pending_create', 'Task creation is still pending. Wait for its result before submitting again.'), 'warning');
             return;
         }
         var pending = {form: form, key: key, draft: readQuickAddDraft(form)};

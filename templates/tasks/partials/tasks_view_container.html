@@ -1,3 +1,4 @@
+{% load i18n %}
 <div id="tasks-view-container" data-user-id="{{ request.user.id }}" data-project-id="{{ project.id }}">
     {% if is_cleared %}
         <div id="task-filter-wrapper" hx-swap-oob="innerHTML">
@@ -7,11 +8,11 @@
 
     {% if can_create_task %}
         <details id="task-create-panel" class="ttm-create-panel" {% if form.errors %}open{% endif %}>
-            <summary><span>New task</span><span class="small text-body-secondary">Title, priority and assignment</span></summary>
+            <summary><span>{% translate "New task" %}</span><span class="small text-body-secondary">{% translate "Title, priority and assignment" %}</span></summary>
             <div class="ttm-create-form-body">
                 <form method="post" id="task-create-form" class="ttm-form">
                     {% csrf_token %}
-                    {% if form.errors %}<div class="alert alert-danger" role="alert">Check the fields below and try again.</div>{% endif %}
+                    {% if form.errors %}<div class="alert alert-danger" role="alert">{% translate "Check the fields below and try again." %}</div>{% endif %}
                     {{ form.non_field_errors }}
                     <div class="ttm-create-grid">
                         {% for field in form %}
@@ -21,26 +22,26 @@
                             </div>
                         {% endfor %}
                     </div>
-                    <button type="submit" class="btn btn-primary">Create task</button>
+                    <button type="submit" class="btn btn-primary">{% translate "Create task" %}</button>
                 </form>
             </div>
         </details>
     {% endif %}
     <div class="ttm-task-toolbar mb-3">
-        <p class="mb-0 text-body-secondary" id="task-result-count" role="status" aria-live="polite">{{ page_obj.paginator.count }} task{{ page_obj.paginator.count|pluralize }} found</p>
-        <div class="btn-group shadow-sm" role="group" aria-label="Task view mode" id="task-view-switcher">
+        <p class="mb-0 text-body-secondary" id="task-result-count" role="status" aria-live="polite">{% blocktranslate count count=page_obj.paginator.count %}{{ count }} task found{% plural %}{{ count }} tasks found{% endblocktranslate %}</p>
+        <div class="btn-group shadow-sm" role="group" aria-label="{% translate "Task view mode" %}" id="task-view-switcher">
             <button type="button" class="btn btn-sm btn-outline-primary active" id="view-mode-board-btn" data-view="board" aria-controls="kanban-board-view" aria-pressed="true">
                 <svg class="bi me-1" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                     <path d="M14 1a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1zM2 0a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V2a2 2 0 0 0-2-2z"/>
                     <path d="M4 3h2v10H4zm4 0h2v10H8zm4 0h2v10h-2z"/>
                 </svg>
-                Board
+                {% translate "Board" %}
             </button>
             <button type="button" class="btn btn-sm btn-outline-primary" id="view-mode-list-btn" data-view="list" aria-controls="task-list-view" aria-pressed="false">
                 <svg class="bi me-1" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                     <path fill-rule="evenodd" d="M2.5 12a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5m0-4a.5.5 0 0 1 .5-.5h10a.5.5 0 0 1 0 1H3a.5.5 0 0 1-.5-.5"/>
                 </svg>
-                List
+                {% translate "List" %}
             </button>
         </div>
     </div>

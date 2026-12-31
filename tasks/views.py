@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils.translation import gettext as _
 from django.views.generic import FormView, TemplateView, View
 
 from comments.forms import CommentForm
@@ -22,6 +23,7 @@ from core.permissions import (
 )
 from core.selectors import parse_bool_query
 from core.templatetags.core_tags import is_task_overdue
+from core.ui_i18n import localize_ui_error
 from projects.models import Project
 from projects.selectors import get_workspace_project_by_slug
 from tasks.forms import TaskCreateForm, TaskUpdateForm
@@ -40,6 +42,7 @@ from tasks.services import change_task_status, create_task, update_task
 
 def _task_filter_values(params, *, prefix="", clear=False):
     """Normalize each UI filter independently, keeping selector/API validation strict."""
+
     def value(name):
         return "" if clear else params.get(prefix + name, "").strip()
 
@@ -91,7 +94,7 @@ class ProjectTaskAccessMixin(LoginRequiredMixin):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             if request.headers.get("X-TTM-Kanban-Drag") == "true":
-                return HttpResponse("Authentication required.", status=401)
+                return HttpResponse(_("Authentication required."), status=401)
             return self.handle_no_permission()
         try:
             self.project = get_workspace_project_by_slug(
@@ -100,7 +103,7 @@ class ProjectTaskAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Project.DoesNotExist as exc:
-            raise Http404("Project not found.") from exc
+            raise Http404(_("Project not found.")) from exc
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -111,7 +114,7 @@ class TaskAccessMixin(LoginRequiredMixin):
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             if request.headers.get("X-TTM-Kanban-Drag") == "true":
-                return HttpResponse("Authentication required.", status=401)
+                return HttpResponse(_("Authentication required."), status=401)
             return self.handle_no_permission()
         try:
             self.task = get_project_task_by_slug(
@@ -121,9 +124,9 @@ class TaskAccessMixin(LoginRequiredMixin):
                 user=request.user,
             )
         except Task.DoesNotExist as exc:
-            raise Http404("Task not found.") from exc
+            raise Http404(_("Task not found.")) from exc
         if not self.allow_archived and self.task.project.is_archived:
-            raise PermissionDenied("Archived projects are read-only.")
+            raise PermissionDenied(_("Archived projects are read-only."))
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -167,9 +170,9 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
         context["project_tags"] = get_workspace_tags(workspace=self.project.workspace)
         context["members"] = get_project_task_candidates(project=self.project)
         context["current_filters"] = current_filters
-        context["pagination_query"] = urlencode({
-            name: value for name, value in current_filters.items() if value
-        }) + "&"
+        context["pagination_query"] = (
+            urlencode({name: value for name, value in current_filters.items() if value}) + "&"
+        )
         context["htmx_target"] = "#tasks-view-container"
         context["is_cleared"] = is_cleared
         return context
@@ -193,7 +196,7 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
 
     def form_valid(self, form):
         if not can_create_task(project=self.project, user=self.request.user):
-            raise PermissionDenied("Task creation requires workspace membership.")
+            raise PermissionDenied(_("Task creation requires workspace membership."))
 
         try:
             task = create_task(
@@ -206,10 +209,10 @@ class ProjectTaskListView(ProjectTaskAccessMixin, FormView):
                 created_by=self.request.user,
             )
         except DomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, localize_ui_error(exc))
             return self.form_invalid(form)
 
-        messages.success(self.request, "Task created.")
+        messages.success(self.request, _("Task created."))
         return redirect(
             "task-detail",
             workspace_slug=task.project.workspace.slug,
@@ -262,14 +265,14 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
         # A stale card carries the old numeric ID even if its URL has changed.
         # Never let a status request mutate a different resolved task.
         if is_kanban_drag and not task_id:
-            return HttpResponse("Task identity is required. Refresh the board.", status=400)
+            return HttpResponse(_("Task identity is required. Refresh the board."), status=400)
         if task_id is not None and task_id != str(self.task.pk):
-            return HttpResponse("Task identity changed. Refresh the board.", status=409)
+            return HttpResponse(_("Task identity changed. Refresh the board."), status=409)
 
         if not new_status or new_status not in TaskStatus.values:
             if is_htmx or is_kanban_drag:
-                return HttpResponse("Invalid task status.", status=400)
-            messages.error(request, "Invalid task status.")
+                return HttpResponse(_("Invalid task status."), status=400)
+            messages.error(request, _("Invalid task status."))
             return redirect(
                 "task-detail",
                 workspace_slug=self.task.project.workspace.slug,
@@ -280,12 +283,10 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
         if not can_change_task_status(task=self.task, user=request.user):
             if is_htmx or is_kanban_drag:
                 return HttpResponse(
-                    "Permission denied. Status change requires admin access or assignee role.",
+                    _("Permission denied. Status change requires admin access or assignee role."),
                     status=403,
                 )
-            raise PermissionDenied(
-                "Status change requires admin access or assignee role."
-            )
+            raise PermissionDenied(_("Status change requires admin access or assignee role."))
 
         try:
             self.task = change_task_status(task=self.task, status=new_status, actor=request.user)
@@ -299,8 +300,8 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
                     status_code = 403
                 else:
                     status_code = 400
-                return HttpResponse(error_msg, status=status_code)
-            messages.error(request, str(exc))
+                return HttpResponse(localize_ui_error(exc), status=status_code)
+            messages.error(request, localize_ui_error(exc))
             return redirect(
                 "task-detail",
                 workspace_slug=self.task.project.workspace.slug,
@@ -342,7 +343,10 @@ class TaskStatusUpdateView(TaskAccessMixin, View):
             response["HX-Trigger"] = "taskStatusChanged"
             return response
 
-        messages.success(request, f"Task status updated to {self.task.get_status_display()}.")
+        messages.success(
+            request,
+            _("Task status updated to %(status)s.") % {"status": _(self.task.get_status_display())},
+        )
         return redirect(
             "task-detail",
             workspace_slug=self.task.project.workspace.slug,
@@ -360,8 +364,8 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
 
         if not title:
             if is_htmx:
-                return HttpResponse("Task title is required.", status=400)
-            messages.error(request, "Task title is required.")
+                return HttpResponse(_("Task title is required."), status=400)
+            messages.error(request, _("Task title is required."))
             return redirect(
                 "project-task-list",
                 workspace_slug=self.project.workspace.slug,
@@ -370,8 +374,8 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
 
         if len(title) > 255:
             if is_htmx:
-                return HttpResponse("Task title cannot exceed 255 characters.", status=400)
-            messages.error(request, "Task title cannot exceed 255 characters.")
+                return HttpResponse(_("Task title cannot exceed 255 characters."), status=400)
+            messages.error(request, _("Task title cannot exceed 255 characters."))
             return redirect(
                 "project-task-list",
                 workspace_slug=self.project.workspace.slug,
@@ -380,8 +384,10 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
 
         if status not in TaskStatus.values:
             if is_htmx:
-                return HttpResponse(f"Invalid task status '{status}'.", status=400)
-            messages.error(request, f"Invalid task status '{status}'.")
+                return HttpResponse(
+                    _("Invalid task status '%(value)s'.") % {"value": status}, status=400
+                )
+            messages.error(request, _("Invalid task status '%(value)s'.") % {"value": status})
             return redirect(
                 "project-task-list",
                 workspace_slug=self.project.workspace.slug,
@@ -394,10 +400,10 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
         if not can_create_task(project=self.project, user=request.user):
             if is_htmx:
                 return HttpResponse(
-                    "Permission denied. Task creation requires workspace membership.",
+                    _("Permission denied. Task creation requires workspace membership."),
                     status=403,
                 )
-            raise PermissionDenied("Task creation requires workspace membership.")
+            raise PermissionDenied(_("Task creation requires workspace membership."))
 
         try:
             task = create_task(
@@ -418,10 +424,10 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 or "archived projects" in str(exc)
             )
             if is_htmx:
-                return HttpResponse(str(exc), status=403 if forbidden else 400)
+                return HttpResponse(localize_ui_error(exc), status=403 if forbidden else 400)
             if forbidden:
-                raise PermissionDenied(str(exc)) from exc
-            messages.error(request, str(exc))
+                raise PermissionDenied(localize_ui_error(exc)) from exc
+            messages.error(request, localize_ui_error(exc))
             return redirect(
                 "project-task-list",
                 workspace_slug=self.project.workspace.slug,
@@ -440,7 +446,7 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 response = HttpResponse("", status=200)
                 response["X-TTM-Task-Created"] = "true"
                 response["HX-Trigger"] = json.dumps(
-                    {"showMessage": "Task created (hidden by active filters)."}
+                    {"showMessage": _("Task created (hidden by active filters).")}
                 )
                 return response
 
@@ -465,10 +471,10 @@ class KanbanTaskQuickCreateView(ProjectTaskAccessMixin, View):
                 },
             )
             response["X-TTM-Task-Created"] = "true"
-            response["HX-Trigger"] = json.dumps({"showMessage": "Task created."})
+            response["HX-Trigger"] = json.dumps({"showMessage": _("Task created.")})
             return response
 
-        messages.success(request, "Task created.")
+        messages.success(request, _("Task created."))
         return redirect(
             "project-task-list",
             workspace_slug=self.project.workspace.slug,
@@ -480,7 +486,7 @@ class KanbanColumnLoadMoreView(ProjectTaskAccessMixin, View):
     def get(self, request, *args, **kwargs):
         status = request.GET.get("status", "").strip()
         if status not in TaskStatus.values:
-            return HttpResponse("Invalid status.", status=400)
+            return HttpResponse(_("Invalid status."), status=400)
 
         cursor = request.GET.get("cursor", "").strip() or None
 
@@ -498,8 +504,12 @@ class KanbanColumnLoadMoreView(ProjectTaskAccessMixin, View):
         filter_kwargs = _task_filter_kwargs(current_filters)
         filter_kwargs.pop("status_value")  # The requested column is already validated.
         page_data = get_kanban_column_page(
-            project=self.project, status=status, cursor=cursor, offset=offset,
-            limit=limit, **filter_kwargs,
+            project=self.project,
+            status=status,
+            cursor=cursor,
+            offset=offset,
+            limit=limit,
+            **filter_kwargs,
         )
 
         membership = get_workspace_membership(
@@ -538,11 +548,13 @@ class TaskUpdateView(TaskAccessMixin, FormView):
         try:
             if form.cleaned_data["assignee"] != self.task.assignee:
                 if not can_assign_task(task=self.task, user=self.request.user):
-                    raise PermissionDenied("Task assignment requires admin access.")
+                    raise PermissionDenied(_("Task assignment requires admin access."))
 
             if form.cleaned_data["status"] != self.task.status:
                 if not can_change_task_status(task=self.task, user=self.request.user):
-                    raise PermissionDenied("Status change requires admin access or assignee role.")
+                    raise PermissionDenied(
+                        _("Status change requires admin access or assignee role.")
+                    )
             self.task = update_task(
                 task=self.task,
                 actor=self.request.user,
@@ -554,10 +566,10 @@ class TaskUpdateView(TaskAccessMixin, FormView):
                 status=form.cleaned_data["status"],
             )
         except DomainError as exc:
-            form.add_error(None, str(exc))
+            form.add_error(None, localize_ui_error(exc))
             return self.form_invalid(form)
 
-        messages.success(self.request, "Task updated.")
+        messages.success(self.request, _("Task updated."))
         return redirect(
             "task-detail",
             workspace_slug=self.task.project.workspace.slug,

@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% load i18n %}
 
-{% block title %}Edit Task | Team Task Manager{% endblock %}
+{% block title %}{% translate "Edit Task | Team Task Manager" %}{% endblock %}
 
 {% block content %}
 <section class="row justify-content-center py-3">
     <div class="col-lg-8">
         <div class="card border-0 shadow-sm">
             <div class="card-body p-4 p-lg-5">
-                <h1 class="h2 mb-3">Edit {{ task.title }}</h1>
-                <p class="text-body-secondary mb-4">Update task details, assignment, status, priority, and scheduling.</p>
+                <h1 class="h2 mb-3">{% blocktranslate with name=task.title %}Edit {{ name }}{% endblocktranslate %}</h1>
+                <p class="text-body-secondary mb-4">{% translate "Update task details, assignment, status, priority, and scheduling." %}</p>
                 <form method="post" class="ttm-form">
                     {% csrf_token %}
                     {{ form.as_p }}
-                    <div class="d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">Save changes</button><a class="btn btn-outline-secondary" href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}">Cancel</a></div>
+                    <div class="d-flex flex-wrap gap-2"><button type="submit" class="btn btn-primary">{% translate "Save changes" %}</button><a class="btn btn-outline-secondary" href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}">{% translate "Cancel" %}</a></div>
                 </form>
             </div>
         </div>

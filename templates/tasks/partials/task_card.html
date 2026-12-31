@@ -1,3 +1,4 @@
+{% load i18n %}
 {% load core_tags %}
 <div class="col-md-6" id="task-card-{{ task.id }}">
     <div class="card border-0 shadow-sm h-100 {% if task.is_archived %}opacity-75 bg-light{% endif %}">
@@ -9,11 +10,11 @@
                     </a>
                 </h2>
                 {% if task.priority == "high" %}
-                    <span class="badge text-bg-danger">High</span>
+                    <span class="badge text-bg-danger">{% translate "High" %}</span>
                 {% elif task.priority == "medium" %}
-                    <span class="badge text-bg-warning">Medium</span>
+                    <span class="badge text-bg-warning">{% translate "Medium" %}</span>
                 {% else %}
-                    <span class="badge text-bg-light border text-dark">Low</span>
+                    <span class="badge text-bg-light border text-dark">{% translate "Low" %}</span>
                 {% endif %}
             </div>
 
@@ -29,27 +30,27 @@
 
             <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
                 {% include "tasks/partials/task_status_dropdown.html" with task=task can_change_status=can_change_status status_context="list" %}
-                <span class="badge text-bg-light border text-secondary">{{ task.assignee.username|default:"Unassigned" }}</span>
+                <span class="badge text-bg-light border text-secondary">{{ task.assignee.username|default:_("Unassigned") }}</span>
                 {% with progress=task|checklist_progress %}
                 {% if progress %}
-                    <span class="badge text-bg-light border text-muted small" title="Checklist progress">
-                        Checklist {{ progress }}
+                    <span class="badge text-bg-light border text-muted small" title="{% translate "Checklist progress" %}">
+                        {% translate "Checklist" %} {{ progress }}
                     </span>
                 {% endif %}
                 {% endwith %}
                 {% if task.due_date %}
-                    <span class="small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" title="Due date">
-                        {% if task|is_task_overdue %}Overdue · {% else %}Due {% endif %}{{ task.due_date|date:"M j" }}
+                    <span class="small ms-auto {% if task|is_task_overdue %}text-danger fw-bold{% else %}text-body-secondary{% endif %}" title="{% translate "Due date" %}">
+                        {% if task|is_task_overdue %}{% translate "Overdue ·" %} {% else %}{% translate "Due" %} {% endif %}{{ task.due_date|date:_("M j") }}
                     </span>
                 {% endif %}
             </div>
 
             <p class="text-body-secondary small mb-4 flex-grow-1">
-                {{ task.description|default:"No description provided."|truncatechars:120 }}
+                {{ task.description|default:_("No description provided.")|truncatechars:120 }}
             </p>
             <div class="d-flex justify-content-between align-items-center mt-auto">
                 <a class="btn btn-sm btn-outline-primary" href="{% url 'task-detail' workspace_slug=task.project.workspace.slug project_slug=task.project.slug task_slug=task.slug %}">
-                    Open task
+                    {% translate "Open task" %}
                 </a>
             </div>
         </div>

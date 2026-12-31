@@ -1,0 +1,1251 @@
+msgid ""
+msgstr "Project-Id-Version: NANDE TTM 2.0\nLanguage: ru\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+msgid "%(count)s total"
+msgstr "Всего: %(count)s"
+
+msgid "%(role)s invited by %(username)s"
+msgstr "Роль: %(role)s · Пригласил: %(username)s"
+
+msgid "&laquo; Previous"
+msgstr "&laquo; Предыдущая"
+
+msgid "A server error occurred. Please try again later."
+msgstr "Ошибка сервера. Попробуйте позже."
+
+msgid "A verified email is required to accept this invitation."
+msgstr "Для принятия приглашения требуется подтверждённая электронная почта."
+
+msgid "API Docs"
+msgstr "Документация API"
+
+msgid "Accept Invitation | Team Task Manager"
+msgstr "Принять приглашение | Менеджер задач"
+
+msgid "Accept invitation"
+msgstr "Принять приглашение"
+
+msgid "Accept link:"
+msgstr "Ссылка для принятия:"
+
+msgid "Accepted"
+msgstr "Принято"
+
+msgid "Accepted invitations cannot be revoked."
+msgstr "Принятые приглашения нельзя отзывать."
+
+msgid "Access denied"
+msgstr "Доступ запрещён"
+
+msgid "Across workspaces"
+msgstr "Во всех рабочих пространствах"
+
+msgid "Actions"
+msgstr "Действия"
+
+msgid "Active"
+msgstr "Активные"
+
+msgid "Active projects"
+msgstr "Активные проекты"
+
+msgid "Activity"
+msgstr "Активность"
+
+msgid "Activity for"
+msgstr "Активность в"
+
+msgid "Activity for %(name)s"
+msgstr "Активность пространства «%(name)s»"
+
+msgid "Activity |"
+msgstr "Активность |"
+
+msgid "Add comment"
+msgstr "Добавить комментарий"
+
+msgid "Add task"
+msgstr "Добавить задачу"
+
+msgid "Add task to %(column)s"
+msgstr "Добавить задачу в «%(column)s»"
+
+msgid "Admin"
+msgstr "Администратор"
+
+msgid "Admin access required."
+msgstr "Требуются права администратора."
+
+msgid "All"
+msgstr "Все"
+
+msgid "All assignees"
+msgstr "Все исполнители"
+
+msgid "All deadlines"
+msgstr "Все сроки"
+
+msgid "All priorities"
+msgstr "Все приоритеты"
+
+msgid "All statuses"
+msgstr "Все статусы"
+
+msgid "All tags"
+msgstr "Все метки"
+
+msgid "An active invitation already exists for this email."
+msgstr "Для этого адреса уже есть действующее приглашение."
+
+msgid "Another change is in progress. Please retry the invitation."
+msgstr "Выполняется другое изменение. Повторите отправку приглашения."
+
+msgid "Apply filters"
+msgstr "Применить фильтры"
+
+msgid "Archive project"
+msgstr "Архивировать проект"
+
+msgid "Archived"
+msgstr "Архив"
+
+msgid "Archived project"
+msgstr "Архивный проект"
+
+msgid "Archived projects are read-only."
+msgstr "Архивные проекты доступны только для чтения."
+
+msgid "Archived task"
+msgstr "Архивная задача"
+
+msgid "Archived tasks cannot be changed."
+msgstr "Архивные задачи нельзя изменять."
+
+msgid "Are you sure you want to delete this comment?"
+msgstr "Удалить этот комментарий?"
+
+msgid "Assignee"
+msgstr "Исполнитель"
+
+msgid "Assignee must be a workspace member."
+msgstr "Исполнитель должен быть участником рабочего пространства."
+
+msgid "At least one task is required for bulk update."
+msgstr "Для массового обновления нужна хотя бы одна задача."
+
+msgid "Authentication required."
+msgstr "Требуется вход в систему."
+
+msgid "Back to project"
+msgstr "Назад к проекту"
+
+msgid "Back to workspace"
+msgstr "Назад в рабочее пространство"
+
+msgid "Base"
+msgstr "База"
+
+msgid "Board"
+msgstr "Доска"
+
+msgid "Bulk task updates must target a single project."
+msgstr "Массовое обновление задач возможно только в одном проекте."
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Cannot assign a tag from a different workspace."
+msgstr "Нельзя назначить метку другого рабочего пространства."
+
+msgid "Cannot delete a tag that is assigned to tasks. Detach it first."
+msgstr "Нельзя удалить метку, назначенную задачам. Сначала уберите её из задач."
+
+msgid "Canonical owner"
+msgstr "Владелец пространства"
+
+msgid "Change Status"
+msgstr "Изменить статус"
+
+msgid "Check the fields below and try again."
+msgstr "Проверьте поля ниже и попробуйте снова."
+
+msgid "Check the request and try again."
+msgstr "Проверьте запрос и попробуйте снова."
+
+msgid "Checklist"
+msgstr "Чек-лист"
+
+msgid "Checklist item added"
+msgstr "Пункт чек-листа добавлен"
+
+msgid "Checklist item deleted"
+msgstr "Пункт чек-листа удалён"
+
+msgid "Checklist item no longer exists."
+msgstr "Пункт чек-листа больше не существует."
+
+msgid "Checklist item text cannot be empty."
+msgstr "Текст пункта чек-листа не может быть пустым."
+
+msgid "Checklist item toggled"
+msgstr "Отметка пункта чек-листа изменена"
+
+msgid "Checklist item updated"
+msgstr "Пункт чек-листа обновлён"
+
+msgid "Checklist progress"
+msgstr "Прогресс чек-листа"
+
+msgid "Checklist reordered"
+msgstr "Порядок пунктов чек-листа изменён"
+
+msgid "Clear"
+msgstr "Сброс"
+
+msgid "Clear all filters"
+msgstr "Сбросить все фильтры"
+
+msgid "Click to change status"
+msgstr "Нажмите, чтобы изменить статус"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Comment"
+msgstr "Комментарий"
+
+msgid "Comment Added"
+msgstr "Комментарий добавлен"
+
+msgid "Comment added"
+msgstr "Комментарий добавлен"
+
+msgid "Comment added."
+msgstr "Комментарий добавлен."
+
+msgid "Comment deleted"
+msgstr "Комментарий удалён"
+
+msgid "Comment deleted."
+msgstr "Комментарий удалён."
+
+msgid "Comment deletion requires author or admin access."
+msgstr "Для удаления комментария нужны права автора или администратора."
+
+msgid "Comment no longer exists."
+msgstr "Комментарий больше не существует."
+
+msgid "Comment not found."
+msgstr "Комментарий не найден."
+
+msgid "Comments"
+msgstr "Комментарии"
+
+msgid "Comments are read-only while this task or its project is archived."
+msgstr "Комментарии доступны только для чтения, пока задача или её проект находятся в архиве."
+
+msgid "Comments cannot be changed in archived projects."
+msgstr "Комментарии в архивных проектах нельзя изменять."
+
+msgid "Continue working"
+msgstr "Продолжить работу"
+
+msgid "Create Workspace | Team Task Manager"
+msgstr "Создание пространства | Менеджер задач"
+
+msgid "Create account"
+msgstr "Создать аккаунт"
+
+msgid "Create an account"
+msgstr "Создайте аккаунт"
+
+msgid "Create project"
+msgstr "Создать проект"
+
+msgid "Create task"
+msgstr "Создать задачу"
+
+msgid "Create the first task to start tracking work in this project."
+msgstr "Создайте первую задачу, чтобы начать отслеживать работу в проекте."
+
+msgid "Create workspace"
+msgstr "Создать пространство"
+
+msgid "Create your first workspace to start organizing projects and tasks."
+msgstr "Создайте первое рабочее пространство, чтобы организовать проекты и задачи."
+
+msgid "Created"
+msgstr "Создано"
+
+msgid "Created by"
+msgstr "Автор"
+
+msgid "Deadline"
+msgstr "Срок"
+
+msgid "Delete"
+msgstr "Удалить"
+
+msgid "Description"
+msgstr "Описание"
+
+msgid "Details &rarr;"
+msgstr "Подробнее &rarr;"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Drag to move column"
+msgstr "Перетащите для перемещения в другой столбец"
+
+msgid "Due"
+msgstr "Срок:"
+
+msgid "Due date"
+msgstr "Срок выполнения"
+
+msgid "Due date (Overdue!)"
+msgstr "Срок выполнения (просрочено!)"
+
+msgid "Edit"
+msgstr "Редактировать"
+
+msgid "Edit %(name)s"
+msgstr "Редактирование задачи «%(name)s»"
+
+msgid "Edit Task | Team Task Manager"
+msgstr "Редактирование задачи | Менеджер задач"
+
+msgid "Edit task"
+msgstr "Редактировать задачу"
+
+msgid "Email"
+msgstr "Электронная почта"
+
+msgid "Error %(status)s"
+msgstr "Ошибка %(status)s"
+
+msgid "Everything in its place"
+msgstr "Всё на своих местах"
+
+msgid "Expired"
+msgstr "Истекло"
+
+msgid "Expires"
+msgstr "Действует до"
+
+msgid "Failed to update task status."
+msgstr "Не удалось обновить статус задачи."
+
+msgid "Filter tasks"
+msgstr "Фильтр задач"
+
+msgid "Find a workspace →"
+msgstr "Найти пространство →"
+
+msgid "Group work and switch between board and list."
+msgstr "Объединяйте задачи в проекты и переключайтесь между доской и списком."
+
+msgid "High"
+msgstr "Высокий"
+
+msgid "Home"
+msgstr "Главная"
+
+msgid "Home | Team Task Manager"
+msgstr "Главная | Менеджер задач"
+
+msgid "In Progress"
+msgstr "В работе"
+
+msgid "In progress"
+msgstr "В работе"
+
+msgid "Interface language"
+msgstr "Язык интерфейса"
+
+msgid "Invalid checklist item IDs provided for reordering."
+msgstr "Недопустимые идентификаторы пунктов чек-листа для изменения порядка."
+
+msgid "Invalid request"
+msgstr "Недопустимый запрос"
+
+msgid "Invalid request. Please check your input and try again."
+msgstr "Недопустимый запрос. Проверьте данные и попробуйте снова."
+
+msgid "Invalid status."
+msgstr "Недопустимый статус."
+
+msgid "Invalid task status '%(value)s'."
+msgstr "Недопустимый статус задачи «%(value)s»."
+
+msgid "Invalid task status."
+msgstr "Недопустимый статус задачи."
+
+msgid "Invitation accepted"
+msgstr "Приглашение принято"
+
+msgid "Invitation created"
+msgstr "Приглашение создано"
+
+msgid "Invitation created."
+msgstr "Приглашение создано."
+
+msgid "Invitation creation requires admin access."
+msgstr "Для создания приглашения нужны права администратора."
+
+msgid "Invitation has already been accepted."
+msgstr "Приглашение уже принято."
+
+msgid "Invitation has expired."
+msgstr "Срок действия приглашения истёк."
+
+msgid "Invitation history"
+msgstr "История приглашений"
+
+msgid "Invitation matching query does not exist."
+msgstr "Приглашение не найдено."
+
+msgid "Invitation no longer exists."
+msgstr "Приглашение больше не существует."
+
+msgid "Invitation not found."
+msgstr "Приглашение не найдено."
+
+msgid "Invitation revocation requires admin access."
+msgstr "Для отзыва приглашения нужны права администратора."
+
+msgid "Invitation revoked"
+msgstr "Приглашение отозвано"
+
+msgid "Invitation revoked."
+msgstr "Приглашение отозвано."
+
+msgid "Invitations"
+msgstr "Приглашения"
+
+msgid "Invitations cannot grant the owner role."
+msgstr "Приглашение не может предоставлять роль владельца."
+
+msgid "Invite teammate"
+msgstr "Пригласить участника"
+
+msgid "Invited by"
+msgstr "Кто пригласил"
+
+msgid "Invited email"
+msgstr "Электронная почта приглашённого"
+
+msgid "Join %(workspace)s as %(role)s."
+msgstr "Вступите в «%(workspace)s» (роль: %(role)s)."
+
+msgid "Joined"
+msgstr "Дата вступления"
+
+msgid "Keep team work moving."
+msgstr "Командная работа без остановок."
+
+msgid "Knowledge"
+msgstr "Знания"
+
+msgid "List"
+msgstr "Список"
+
+msgid "Load more (%(remaining)s remaining)"
+msgstr "Загрузить ещё (осталось %(remaining)s)"
+
+msgid "Login"
+msgstr "Вход"
+
+msgid "Login | Team Task Manager"
+msgstr "Вход | Менеджер задач"
+
+msgid "Logout"
+msgstr "Выйти"
+
+msgid "Low"
+msgstr "Низкий"
+
+msgid "M j"
+msgstr "j E"
+
+msgid "M j, H:i"
+msgstr "j E, H:i"
+
+msgid "M j, Y"
+msgstr "j E Y"
+
+msgid "M j, Y H:i"
+msgstr "j E Y, H:i"
+
+msgid "Manage membership, projects, tasks, and workspace activity."
+msgstr "Управляйте участниками, проектами, задачами и активностью пространства."
+
+msgid "Manage team membership and access."
+msgstr "Управляйте участниками команды и правами доступа."
+
+msgid "Medium"
+msgstr "Средний"
+
+msgid "Member"
+msgstr "Участник"
+
+msgid "Members"
+msgstr "Участники"
+
+msgid "Members of %(name)s"
+msgstr "Участники пространства «%(name)s»"
+
+msgid "Members |"
+msgstr "Участники |"
+
+msgid "Membership ID"
+msgstr "Идентификатор участника"
+
+msgid "Membership matching query does not exist."
+msgstr "Участник не найден."
+
+msgid "Membership no longer exists."
+msgstr "Участник больше не существует."
+
+msgid "Membership removal requires elevated access."
+msgstr "Для удаления участника нужны расширенные права."
+
+msgid "Membership removed"
+msgstr "Участник удалён"
+
+msgid "Membership removed."
+msgstr "Участник удалён."
+
+msgid "Membership role changes require elevated access."
+msgstr "Для изменения ролей нужны расширенные права."
+
+msgid "Membership role updated"
+msgstr "Роль участника обновлена"
+
+msgid "Membership role updated."
+msgstr "Роль участника обновлена."
+
+msgid "NANDE / Tasks"
+msgstr "NANDE / Задачи"
+
+msgid "NANDE ecosystem apps"
+msgstr "Приложения экосистемы NANDE"
+
+msgid "Name"
+msgstr "Название"
+
+msgid "Needs attention"
+msgstr "Требует внимания"
+
+msgid "Network error. Please check your connection."
+msgstr "Ошибка сети. Проверьте подключение."
+
+msgid "New owner"
+msgstr "Новый владелец"
+
+msgid "New owner must already be a member of this workspace."
+msgstr "Новый владелец уже должен быть участником пространства."
+
+msgid "New task"
+msgstr "Новая задача"
+
+msgid "Newest events first, recorded from domain services."
+msgstr "Сначала новые события из журнала действий."
+
+msgid "Next"
+msgstr "Следующая"
+
+msgid "Next &raquo;"
+msgstr "Следующая &raquo;"
+
+msgid "Next 5"
+msgstr "Ближайшие 5"
+
+msgid "No actions"
+msgstr "Нет действий"
+
+msgid "No activity recorded."
+msgstr "Активность пока не зарегистрирована."
+
+msgid "No activity yet."
+msgstr "Активности пока нет."
+
+msgid "No comments yet."
+msgstr "Комментариев пока нет."
+
+msgid "No description provided."
+msgstr "Описание не указано."
+
+msgid "No description."
+msgstr "Нет описания."
+
+msgid "No invitations yet."
+msgstr "Приглашений пока нет."
+
+msgid "No members found."
+msgstr "Участники не найдены."
+
+msgid "No projects in this workspace."
+msgstr "В этом пространстве нет проектов."
+
+msgid "No projects yet."
+msgstr "Проектов пока нет."
+
+msgid "No tasks found."
+msgstr "Задачи не найдены."
+
+msgid "No tasks in %(column)s."
+msgstr "В столбце «%(column)s» нет задач."
+
+msgid "No tasks match your filter criteria. Try clearing the filters."
+msgstr "Нет задач, соответствующих фильтрам. Попробуйте их сбросить."
+
+msgid "No upcoming deadlines."
+msgstr "Нет ближайших сроков."
+
+msgid "No workspaces yet."
+msgstr "Рабочих пространств пока нет."
+
+msgid "Not set"
+msgstr "Не указан"
+
+msgid "Only a workspace admin or a task creator without other users' comments can permanently delete the task. Archive it instead if discussion must be retained."
+msgstr "Окончательно удалить задачу может только администратор пространства или её создатель, если в задаче нет чужих комментариев. Чтобы сохранить обсуждение, архивируйте задачу."
+
+msgid "Only workspace admins can assign tasks."
+msgstr "Назначать задачи могут только администраторы пространства."
+
+msgid "Only workspace admins can manage tags."
+msgstr "Управлять метками могут только администраторы пространства."
+
+msgid "Only workspace members can comment on tasks."
+msgstr "Комментировать задачи могут только участники пространства."
+
+msgid "Open a workspace to start a project."
+msgstr "Откройте пространство, чтобы начать проект."
+
+msgid "Open task"
+msgstr "Открыть задачу"
+
+msgid "Open work"
+msgstr "Открытые задачи"
+
+msgid "Open workspace"
+msgstr "Открыть пространство"
+
+msgid "Open workspaces →"
+msgstr "Открыть пространства →"
+
+msgid "Open, not overdue"
+msgstr "Открытые, без просрочки"
+
+msgid "Overdue"
+msgstr "Просрочено"
+
+msgid "Overdue only"
+msgstr "Только просроченные"
+
+msgid "Overdue tasks"
+msgstr "Просроченные задачи"
+
+msgid "Overdue ·"
+msgstr "Просрочено ·"
+
+msgid "Overview"
+msgstr "Обзор"
+
+msgid "Owned by %(username)s"
+msgstr "Владелец: %(username)s"
+
+msgid "Owner"
+msgstr "Владелец"
+
+msgid "Owner membership cannot be changed."
+msgstr "Нельзя изменить роль владельца."
+
+msgid "Owner membership cannot be removed."
+msgstr "Нельзя удалить владельца из пространства."
+
+msgid "Owner role can only be assigned during workspace creation."
+msgstr "Роль владельца можно назначить только при создании пространства."
+
+msgid "Ownership transfer requires the current workspace owner."
+msgstr "Передать права владельца может только текущий владелец пространства."
+
+msgid "Page navigation"
+msgstr "Навигация по страницам"
+
+msgid "Page not found"
+msgstr "Страница не найдена"
+
+msgid "Part of the NANDE ecosystem · Workspace collaboration"
+msgstr "Часть экосистемы NANDE · Командная работа"
+
+msgid "Past due and not done"
+msgstr "Срок истёк, задача не выполнена"
+
+msgid "Pending invitations"
+msgstr "Ожидающие приглашения"
+
+msgid "Permission denied to archive this task."
+msgstr "Недостаточно прав для архивации задачи."
+
+msgid "Permission denied to restore this task."
+msgstr "Недостаточно прав для восстановления задачи."
+
+msgid "Permission denied to update task checklist."
+msgstr "Недостаточно прав для обновления чек-листа задачи."
+
+msgid "Permission denied to update task."
+msgstr "Недостаточно прав для обновления задачи."
+
+msgid "Permission denied. Status change requires admin access or assignee role."
+msgstr "Доступ запрещён. Для изменения статуса нужны права администратора или исполнителя."
+
+msgid "Permission denied. Task creation requires workspace membership."
+msgstr "Доступ запрещён. Создавать задачи могут только участники пространства."
+
+msgid "Permission denied. You cannot change status of this task."
+msgstr "Доступ запрещён. Вы не можете изменить статус этой задачи."
+
+msgid "Permission denied. You do not have permission to perform this action."
+msgstr "Доступ запрещён. У вас нет прав на это действие."
+
+msgid "Plan projects, assign tasks, share updates and keep the whole team on the same page."
+msgstr "Планируйте проекты, назначайте задачи, делитесь новостями и держите команду в курсе."
+
+msgid "Previous"
+msgstr "Предыдущая"
+
+msgid "Priorities"
+msgstr "Приоритеты"
+
+msgid "Priority"
+msgstr "Приоритет"
+
+msgid "Priority:"
+msgstr "Приоритет:"
+
+msgid "Project"
+msgstr "Проект"
+
+msgid "Project Archived"
+msgstr "Проект архивирован"
+
+msgid "Project Restored"
+msgstr "Проект восстановлен"
+
+msgid "Project archived"
+msgstr "Проект архивирован"
+
+msgid "Project archived."
+msgstr "Проект архивирован."
+
+msgid "Project archiving requires admin access."
+msgstr "Для архивирования проекта нужны права администратора."
+
+msgid "Project created"
+msgstr "Проект создан"
+
+msgid "Project created."
+msgstr "Проект создан."
+
+msgid "Project creation requires admin access."
+msgstr "Для создания проекта нужны права администратора."
+
+msgid "Project details"
+msgstr "Сведения о проекте"
+
+msgid "Project no longer exists."
+msgstr "Проект больше не существует."
+
+msgid "Project not found."
+msgstr "Проект не найден."
+
+msgid "Project restored"
+msgstr "Проект восстановлен"
+
+msgid "Project restored."
+msgstr "Проект восстановлен."
+
+msgid "Project sections"
+msgstr "Разделы проекта"
+
+msgid "Projects"
+msgstr "Проекты"
+
+msgid "Projects are grouped within a workspace and visible to workspace members."
+msgstr "Проекты объединены в рабочем пространстве и доступны его участникам."
+
+msgid "Projects in %(name)s"
+msgstr "Проекты пространства «%(name)s»"
+
+msgid "Projects |"
+msgstr "Проекты |"
+
+msgid "Reassign or unassign these tasks before removing this member: %(value)s."
+msgstr "Перед удалением этого участника назначьте задачи другому исполнителю или снимите назначение: %(value)s."
+
+msgid "Recent activity"
+msgstr "Недавняя активность"
+
+msgid "Recent projects"
+msgstr "Недавние проекты"
+
+msgid "Recent workspaces"
+msgstr "Недавние пространства"
+
+msgid "Remove"
+msgstr "Удалить"
+
+msgid "Request failed with status %(status)s."
+msgstr "Не удалось выполнить запрос (код %(status)s)."
+
+msgid "Restore project"
+msgstr "Восстановить проект"
+
+msgid "Return to home"
+msgstr "На главную"
+
+msgid "Review a reliable history of workspace events."
+msgstr "Просматривайте полную историю событий рабочего пространства."
+
+msgid "Revoke invitation"
+msgstr "Отозвать приглашение"
+
+msgid "Role"
+msgstr "Роль"
+
+msgid "Role for %(username)s"
+msgstr "Роль пользователя %(username)s"
+
+msgid "Save changes"
+msgstr "Сохранить изменения"
+
+msgid "Search tasks"
+msgstr "Поиск задач"
+
+msgid "Search tasks..."
+msgstr "Поиск задач..."
+
+msgid "See all"
+msgstr "Смотреть все"
+
+msgid "See what needs attention across your workspaces."
+msgstr "Посмотрите, что требует внимания в ваших рабочих пространствах."
+
+msgid "Send invite"
+msgstr "Отправить приглашение"
+
+msgid "Server error"
+msgstr "Ошибка сервера"
+
+msgid "Session expired. Copy your unsaved task drafts before signing in again."
+msgstr "Сеанс истёк. Скопируйте несохранённые черновики задач перед повторным входом."
+
+msgid "Set up a space for your team and start a project."
+msgstr "Создайте пространство для команды и начните проект."
+
+msgid "Sign Up | Team Task Manager"
+msgstr "Регистрация | Менеджер задач"
+
+msgid "Sign in"
+msgstr "Войти"
+
+msgid "Sign in to access your workspaces, projects, and tasks."
+msgstr "Войдите, чтобы получить доступ к своим рабочим пространствам, проектам и задачам."
+
+msgid "Sign up"
+msgstr "Регистрация"
+
+msgid "Skip to content"
+msgstr "Перейти к содержимому"
+
+msgid "Something went wrong. Please try again later."
+msgstr "Что-то пошло не так. Попробуйте позже."
+
+msgid "Status"
+msgstr "Статус"
+
+msgid "Status change requires admin access or assignee role."
+msgstr "Для изменения статуса нужны права администратора или исполнителя."
+
+msgid "Status for %(title)s"
+msgstr "Статус задачи «%(title)s»"
+
+msgid "Status update is still pending. Try again after it completes."
+msgstr "Статус ещё обновляется. Повторите попытку после завершения."
+
+msgid "Superseded"
+msgstr "Заменено"
+
+msgid "Tag"
+msgstr "Метка"
+
+msgid "Tag created"
+msgstr "Метка создана"
+
+msgid "Tag deleted"
+msgstr "Метка удалена"
+
+msgid "Tag name cannot be empty."
+msgstr "Название метки не может быть пустым."
+
+msgid "Tag name cannot exceed 50 characters."
+msgstr "Название метки не может содержать более 50 символов."
+
+msgid "Tag no longer exists."
+msgstr "Метка больше не существует."
+
+msgid "Tag updated"
+msgstr "Метка обновлена"
+
+msgid "Tag with name '%(value)s' already exists in this workspace."
+msgstr "Метка «%(value)s» уже существует в этом пространстве."
+
+msgid "Task"
+msgstr "Задача"
+
+msgid "Task Assigned"
+msgstr "Задача создана"
+
+msgid "Task Created"
+msgstr "Задача назначена"
+
+msgid "Task Status Changed"
+msgstr "Статус задачи изменён"
+
+msgid "Task archived"
+msgstr "Задача архивирована"
+
+msgid "Task assigned"
+msgstr "Задача назначена"
+
+msgid "Task assignment requires admin access."
+msgstr "Для назначения задачи нужны права администратора."
+
+msgid "Task board"
+msgstr "Доска задач"
+
+msgid "Task breadcrumb"
+msgstr "Навигация по задаче"
+
+msgid "Task created"
+msgstr "Задача создана"
+
+msgid "Task created (hidden by active filters)."
+msgstr "Задача создана (скрыта действующими фильтрами)."
+
+msgid "Task created."
+msgstr "Задача создана."
+
+msgid "Task creation is still pending. Wait for its result before submitting again."
+msgstr "Задача ещё создаётся. Дождитесь результата перед повторной отправкой."
+
+msgid "Task creation requires workspace membership."
+msgstr "Создавать задачи могут только участники пространства."
+
+msgid "Task deleted"
+msgstr "Задача удалена"
+
+msgid "Task details"
+msgstr "Сведения о задаче"
+
+msgid "Task identity changed. Refresh the board."
+msgstr "Идентификатор задачи изменился. Обновите доску."
+
+msgid "Task identity is missing. Refreshing the board."
+msgstr "Не найден идентификатор задачи. Доска обновляется."
+
+msgid "Task identity is required. Refresh the board."
+msgstr "Необходим идентификатор задачи. Обновите доску."
+
+msgid "Task is archived"
+msgstr "Задача в архиве"
+
+msgid "Task no longer exists."
+msgstr "Задача больше не существует."
+
+msgid "Task not found."
+msgstr "Задача не найдена."
+
+msgid "Task priority must be low, medium, or high."
+msgstr "Приоритет задачи должен быть низким, средним или высоким."
+
+msgid "Task restored"
+msgstr "Задача восстановлена"
+
+msgid "Task status changed"
+msgstr "Статус задачи изменён"
+
+msgid "Task status updated to %(status)s."
+msgstr "Статус задачи обновлён: %(status)s."
+
+msgid "Task tags updated"
+msgstr "Метки задачи обновлены"
+
+msgid "Task title"
+msgstr "Название задачи"
+
+msgid "Task title cannot exceed %(value)s characters."
+msgstr "Название задачи не может содержать более %(value)s символов."
+
+msgid "Task title cannot exceed 255 characters."
+msgstr "Название задачи не может содержать более 255 символов."
+
+msgid "Task title is required."
+msgstr "Введите название задачи."
+
+msgid "Task title..."
+msgstr "Название задачи..."
+
+msgid "Task updated."
+msgstr "Задача обновлена."
+
+msgid "Task updates are not allowed."
+msgstr "Обновление задач запрещено."
+
+msgid "Task view mode"
+msgstr "Режим просмотра задач"
+
+msgid "Tasks"
+msgstr "Задачи"
+
+msgid "Tasks &amp; discussion"
+msgstr "Задачи и обсуждения"
+
+msgid "Tasks cannot be changed in archived projects."
+msgstr "Задачи в архивных проектах нельзя изменять."
+
+msgid "Tasks in %(name)s"
+msgstr "Задачи проекта «%(name)s»"
+
+msgid "Tasks with due dates will appear here."
+msgstr "Здесь появятся задачи с установленными сроками."
+
+msgid "Tasks |"
+msgstr "Задачи |"
+
+msgid "Team Task Manager"
+msgstr "Менеджер задач"
+
+msgid "Teams you can access"
+msgstr "Доступные вам команды"
+
+msgid "Text"
+msgstr "Текст"
+
+msgid "The page may have moved or is not available."
+msgstr "Страница могла быть перемещена или недоступна."
+
+msgid "The requested resource was not found."
+msgstr "Запрошенный ресурс не найден."
+
+msgid "This card no longer matches the current task. Refreshing the board."
+msgstr "Карточка больше не соответствует текущей задаче. Доска обновляется."
+
+msgid "This invitation is %(state)s."
+msgstr "Приглашение: %(state)s."
+
+msgid "This invitation is intended for a different email address."
+msgstr "Приглашение предназначено для другого адреса электронной почты."
+
+msgid "This project is archived. Existing work stays visible, but task and comment changes are disabled."
+msgstr "Проект в архиве. Существующие задачи видны, но изменять задачи и комментарии нельзя."
+
+msgid "This project is archived. Tasks remain visible, but task creation and edits are disabled."
+msgstr "Проект в архиве. Задачи видны, но создавать и редактировать их нельзя."
+
+msgid "This task belongs to an archived project. Task and comment changes are disabled."
+msgstr "Задача относится к архивному проекту. Изменять задачи и комментарии нельзя."
+
+msgid "This task is archived. Task and comment changes are disabled."
+msgstr "Задача в архиве. Изменять задачи и комментарии нельзя."
+
+msgid "Title"
+msgstr "Название"
+
+msgid "Title, priority and assignment"
+msgstr "Название, приоритет и назначение"
+
+msgid "To Do"
+msgstr "К выполнению"
+
+msgid "To do"
+msgstr "К выполнению"
+
+msgid "Today"
+msgstr "Сегодня"
+
+msgid "Track deadlines, ownership and decisions."
+msgstr "Отслеживайте сроки, исполнителей и решения."
+
+msgid "Track status, priority, assignee, and due dates for this project."
+msgstr "Отслеживайте статус, приоритет, исполнителя и сроки задач в проекте."
+
+msgid "Transfer ownership"
+msgstr "Передать права владельца"
+
+msgid "Unassigned"
+msgstr "Не назначен"
+
+msgid "Unexpected server response. Please refresh the page."
+msgstr "Неожиданный ответ сервера. Обновите страницу."
+
+msgid "Unsupported language."
+msgstr "Неподдерживаемый язык."
+
+msgid "Upcoming deadlines"
+msgstr "Ближайшие сроки"
+
+msgid "Update"
+msgstr "Обновить"
+
+msgid "Update status"
+msgstr "Обновить статус"
+
+msgid "Update task details, assignment, status, priority, and scheduling."
+msgstr "Измените сведения о задаче, исполнителя, статус, приоритет и сроки."
+
+msgid "Use this workspace to manage members, projects, tasks, and the activity feed."
+msgstr "Управляйте участниками, проектами, задачами и журналом активности в этом пространстве."
+
+msgid "Use your account to create workspaces and manage projects."
+msgstr "Используйте аккаунт для создания рабочих пространств и управления проектами."
+
+msgid "User"
+msgstr "Пользователь"
+
+msgid "User is already a member of this workspace."
+msgstr "Пользователь уже состоит в этом рабочем пространстве."
+
+msgid "View activity"
+msgstr "Посмотреть активность"
+
+msgid "View members"
+msgstr "Посмотреть участников"
+
+msgid "View projects"
+msgstr "Посмотреть проекты"
+
+msgid "View tasks"
+msgstr "Посмотреть задачи"
+
+msgid "Visibility"
+msgstr "Видимость"
+
+msgid "Workspace"
+msgstr "Рабочее пространство"
+
+msgid "Workspace access denied."
+msgstr "Доступ к рабочему пространству запрещён."
+
+msgid "Workspace access is managed through memberships, roles, and invitations."
+msgstr "Доступ к пространству определяется участниками, ролями и приглашениями."
+
+msgid "Workspace context"
+msgstr "Контекст пространства"
+
+msgid "Workspace created"
+msgstr "Рабочее пространство создано"
+
+msgid "Workspace created."
+msgstr "Рабочее пространство создано."
+
+msgid "Workspace deletion requires the current workspace owner."
+msgstr "Удалить пространство может только его текущий владелец."
+
+msgid "Workspace details"
+msgstr "Сведения о пространстве"
+
+msgid "Workspace not found."
+msgstr "Рабочее пространство не найдено."
+
+msgid "Workspace ownership transferred"
+msgstr "Права владельца пространства переданы"
+
+msgid "Workspace ownership transferred."
+msgstr "Права владельца пространства переданы."
+
+msgid "Workspace sections"
+msgstr "Разделы пространства"
+
+msgid "Workspace snapshot"
+msgstr "Состояние пространства"
+
+msgid "Workspace toolkit"
+msgstr "Инструменты для команд"
+
+msgid "Workspaces"
+msgstr "Рабочие пространства"
+
+msgid "Workspaces group members, projects, tasks, and the activity feed."
+msgstr "Рабочие пространства объединяют участников, проекты, задачи и журнал активности."
+
+msgid "Workspaces | Team Task Manager"
+msgstr "Рабочие пространства | Менеджер задач"
+
+msgid "You do not have permission to view this page."
+msgstr "У вас нет прав на просмотр этой страницы."
+
+msgid "You joined %(workspace)s as %(role)s."
+msgstr "Вы вступили в «%(workspace)s» (роль: %(role)s)."
+
+msgid "Your session has expired. Please log in again to perform changes."
+msgstr "Сеанс истёк. Войдите снова, чтобы внести изменения."
+
+msgid "Your work ·"
+msgstr "Ваша работа ·"
+
+msgid "Your workspaces"
+msgstr "Ваши рабочие пространства"
+
+msgid "[deleted]"
+msgstr "[удалён]"
+
+msgid "accepted"
+msgstr "принято"
+
+msgid "by %(actor)s for %(target)s #%(id)s"
+msgstr "Автор: %(actor)s · Объект: %(target)s #%(id)s"
+
+msgid "expired"
+msgstr "истекло"
+
+msgid "l, M j"
+msgstr "l, j E"
+
+msgid "pending"
+msgstr "ожидает ответа"
+
+msgid "superseded"
+msgstr "заменено"
+
+msgid "system"
+msgstr "система"
+
+msgid "| Team Task Manager"
+msgstr "| Менеджер задач"
+
+msgid "%(count)s member"
+msgid_plural "%(count)s members"
+msgstr[0] "%(count)s участник"
+msgstr[1] "%(count)s участника"
+msgstr[2] "%(count)s участников"
+
+msgid "%(count)s project"
+msgid_plural "%(count)s projects"
+msgstr[0] "%(count)s проект"
+msgstr[1] "%(count)s проекта"
+msgstr[2] "%(count)s проектов"
+
+msgid "%(count)s task found"
+msgid_plural "%(count)s tasks found"
+msgstr[0] "Найдена %(count)s задача"
+msgstr[1] "Найдено %(count)s задачи"
+msgstr[2] "Найдено %(count)s задач"
+
+msgctxt "project status"
+msgid "Active"
+msgstr "Активен"
