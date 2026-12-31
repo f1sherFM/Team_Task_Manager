@@ -1,619 +1,141 @@
 # Team Task Manager
 
-[![Python](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Django](https://img.shields.io/badge/Django-5.2_LTS-092E20?logo=django&logoColor=white)](https://www.djangoproject.com/)
-[![DRF](https://img.shields.io/badge/DRF-3.15-A30000?logo=django&logoColor=white)](https://www.django-rest-framework.org/)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![JWT](https://img.shields.io/badge/Auth-JWT-000000?logo=jsonwebtokens&logoColor=white)](https://django-rest-framework-simplejwt.readthedocs.io/)
-![OpenAPI Docs](https://img.shields.io/badge/API-OpenAPI%20%2F%20Swagger-85EA2D?logo=swagger&logoColor=black)
-[![Render](https://img.shields.io/badge/Deploy-Render-46E3B7?logo=render&logoColor=black)](https://render.com/)
+**NANDE • Tasks / Workbench 2.0**
 
-Team Task Manager (TTM) is a backend-first Django SaaS project for team workspaces, projects, tasks, comments, and audit activity.
+[English](README.md) · [Русский](README.ru.md)
 
-The project is intentionally built around service-oriented domain logic, selector-based reads, and centralized permission helpers instead of fat models, views, or serializers.
+A collaborative workspace for turning projects into actionable tasks. TTM brings deadlines, assignments, checklists, discussions and team activity into one server-rendered workbench, backed by a permission-aware Django domain model.
 
-## Overview
+`Python 3.13` · `Django 5.2 LTS` · `PostgreSQL 15+` · `DRF + JWT` · `Bootstrap / HTMX / SortableJS`
 
-TTM models a workspace-driven collaboration flow:
+## A workbench for the whole team
 
-- users join workspaces through memberships and invitations
-- workspaces contain projects
-- projects contain tasks
-- tasks support assignment, status updates, priorities, due dates, and comments
-- important mutations are recorded in an activity log
+![Today in English — upcoming deadlines, project activity and workspaces](docs/screenshots/workbench-today-en.webp)
 
-The HTML interface is intentionally minimal and server-rendered. It exists as a lightweight functional surface for the backend, not as a frontend-heavy product.
+| Workspace | What you can do |
+| --- | --- |
+| **Today** | See approaching deadlines, relevant activity and workspaces; open an authorized task directly. |
+| **Workspaces & projects** | Organize team work, invite colleagues, manage memberships and roles, transfer ownership, and archive finished projects. |
+| **Board & list** | Create tasks, filter by status, priority, assignee, deadline or visibility, and track progress. Quickly create or move cards on the Kanban board. |
+| **Task detail** | Set status, priority and due date, assign members, maintain checklists and tags, and discuss work in comments. |
+| **Activity** | Review recorded workspace events while keeping access scoped to membership. |
 
-## Current UI
+### Organize work visually
 
-The UI is intentionally lightweight, but the project includes a polished server-rendered surface for demo and manual QA flows.
+![Russian Kanban board — localized filters, task cards and status columns](docs/screenshots/workbench-board-ru.webp)
 
-### Dashboard
+Board and List share the same task form and filters. HTMX updates the view without a full reload, and project-scoped drafts survive compatible swaps. On mobile, columns stack or scroll within the board. Native List, task creation, filtering and status changes remain available without JavaScript.
 
-![Dashboard](docs/screenshots/dashboard.png)
+### English and Russian, including mobile
 
-### Workspace Members and Invitations
+![Today in Russian — localized dates, navigation and actions](docs/screenshots/workbench-today-ru.webp)
 
-![Workspace members](docs/screenshots/workspace-members.png)
+<p>
+  <img src="docs/screenshots/workbench-mobile-ru.webp" width="320" alt="Russian Today page on a narrow mobile viewport">
+</p>
 
-### Project Detail
+Switch **RU / EN** in the shared NANDE navigation. Your selected language is remembered and carried across configured ecosystem links. Menus, forms, validation, status labels and interactive messages follow the selected language; user-authored text, task identifiers and machine-facing contracts do not change. Screenshots are from the actual application running with synthetic local demonstration data, not design mockups.
 
-![Project detail](docs/screenshots/project-detail.png)
+## Run locally
 
-### Task Detail
-
-![Task detail](docs/screenshots/task-detail.png)
-
-### API Docs
-
-![Swagger UI](docs/screenshots/api-docs.png)
-
-## Current Capabilities
-
-- workspace creation and membership-based access control
-- invitation creation, acceptance, and revocation (one live invite per workspace/email;
-  accepted and superseded tokens cannot be used again)
-- membership removal requires reassigning or clearing that user's tasks in the workspace
-  first, including archived tasks (restore them to change their assignment). This leaves
-  historical creators, comment authors and invitation records intact. Membership today is
-  evidence of current access, not of who was a member when an old record was created.
-- role management for `owner`, `admin`, and `member`
-- explicit workspace ownership transfer
-- project archiving and unarchiving
-- read-only enforcement for archived projects
-- task creation, editing, assignment, and status changes
-- comment soft delete with permission boundaries
-- activity log for key workspace events
-- JWT-authenticated REST API with Swagger/OpenAPI docs
-- health and readiness endpoints for deployment
-- local Codex automation through management commands and MCP tools
-
-## Stack
-
-- Python 3.13
-- Django 5.2 LTS
-- Django REST Framework
-- Simple JWT
-- PostgreSQL via `DATABASE_URL`
-- SQLite fallback for local development when `DATABASE_URL` is unset
-- WhiteNoise for static files
-- Render-ready deployment config
-
-## Architecture
-
-TTM follows a strict domain architecture:
-
-- `services` handle state changes and business workflows
-- `selectors` handle read/query use cases
-- `core.permissions` contains centralized authorization rules
-- views, forms, and serializers remain thin
-- multi-step mutations use `transaction.atomic()`
-
-### Domain apps
-
-- `accounts`: profile model and authentication pages
-- `workspaces`: workspaces, memberships, invitations, ownership workflows
-- `projects`: projects inside workspaces, archive lifecycle
-- `tasks`: tasks, assignment, status changes, task maintenance workflows
-- `comments`: task comments with soft delete
-- `activity`: append-only workspace activity log
-- `api`: DRF endpoints and JWT auth
-- `core`: shared permissions, slugs, exceptions, health checks, agent automation, MCP server
-
-## Project Structure
-
-```text
-team_task_manager/
-|-- .github/
-|-- accounts/
-|-- activity/
-|-- api/
-|-- comments/
-|-- core/
-|-- docs/
-|-- projects/
-|-- tasks/
-|-- team_task_manager/
-|-- templates/
-`-- workspaces/
-```
-
-Important files:
-
-- `team_task_manager/settings.py`: Django settings, `DATABASE_URL`, DRF, static handling
-- `team_task_manager/urls.py`: HTML, API, docs, health, and readiness routes
-- `core/permissions.py`: centralized permission checks
-- `core/slugs.py`: immutable slug generation helpers
-- `core/health.py`: readiness and liveness checks
-- `core/agent.py`: local automation workflows for Codex-style agents
-- `core/mcp_server.py`: native MCP server for Codex
-- `workspaces/services.py`: invitation, membership, and ownership workflows
-- `projects/services.py`: project create/archive/unarchive workflows
-- `tasks/services.py`: task creation, update, assignment, status, and archived-project guards
-- `comments/services.py`: comment create/delete workflows with soft delete behavior
-- `activity/services.py`: append-only activity writer
-- `api/serializers.py`: thin serializers delegating writes to services
-- `api/views.py`: DRF endpoints reusing the same domain logic as HTML flows
-
-## Where Domain Logic Lives
-
-- write logic lives in app services such as `workspaces/services.py`, `projects/services.py`, `tasks/services.py`, and `comments/services.py`
-- read logic lives in selectors such as `workspaces/selectors.py`, `projects/selectors.py`, `tasks/selectors.py`, `comments/selectors.py`, and `activity/selectors.py`
-- permission rules live in `core/permissions.py`
-- HTML views and DRF serializers call those layers instead of implementing business logic inline
-
-## Quick Start
-
-TTM is PostgreSQL-first in local development. SQLite remains available as a secondary fallback for quick demos and agent smoke tests when `DATABASE_URL` is intentionally unset.
-
-Recommended Windows flow:
-
-1. Copy environment settings:
+Install Python 3.13 (the CI runtime) and PostgreSQL for the recommended setup. Clone the repository and work from its root.
 
 ```bash
-copy .env.example .env
-```
-
-2. Set `DATABASE_URL` to your local PostgreSQL instance.
-3. Bootstrap the local environment:
-
-```bash
-bootstrap_ttm_local.cmd
-```
-
-4. Seed demo data when you want a ready-to-browse workspace:
-
-```bash
-seed_ttm_demo.cmd
-```
-
-5. Start the local server:
-
-```bash
-start_ttm_local.cmd
-```
-
-Manual flow:
-
-1. Create and activate a virtual environment.
-2. Install dependencies:
-
-```bash
+git clone https://github.com/f1sherFM/Team_Task_Manager.git
+cd Team_Task_Manager
+git switch dev/2.0
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env
 ```
 
-3. Copy environment settings:
+On Windows Command Prompt, activate `.venv\Scripts\activate.bat` and use `copy .env.example .env` instead. Alternatively, after configuring `.env`, run `bootstrap_ttm_local.cmd` to install dependencies and migrate, then `start_ttm_local.cmd`.
 
-```bash
-copy .env.example .env
-```
-
-4. Update `.env` values as needed.
-
-5. Run migrations:
+Set `DJANGO_SECRET_KEY` to a development-only secret and `DATABASE_URL` to your own local PostgreSQL connection. A fresh SQLite database at `db.sqlite3` is an alternative for a quick local demonstration: leave `DATABASE_URL` unset or empty (including any inherited environment value). Keep `DEBUG=True` and local host/origin settings for this development flow.
 
 ```bash
 python manage.py migrate
-```
-
-6. Create a superuser:
-
-```bash
 python manage.py createsuperuser
-```
-
-7. Start the local server:
-
-```bash
 python manage.py runserver
 ```
 
-The project reads `.env` automatically. If `DATABASE_URL` is omitted, Django falls back to local SQLite at `db.sqlite3`. That path is supported for quick local use, but PostgreSQL is the main development target.
+Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/), sign in and create a workspace.
 
-## Database Configuration
+> **Demo data:** on a separate, isolated local demo database you can run `python manage.py seed_demo_data` (or `seed_ttm_demo.cmd`). The command registers the fixture identities, refuses ambiguous existing records, and supports `--reset` only for the registered demo fixture. Never seed/reset a production or shared workspace database. See the [safe seeding and local tooling guide](docs/operations-guide.md#local-tooling).
 
-TTM reads the main database connection from `DATABASE_URL`.
+## Architecture & access
 
-Example local PostgreSQL value:
-
-```env
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/team_task_manager
-DB_SSL_REQUIRE=False
-```
-
-If `DATABASE_URL` is not set, local commands and Codex automation use:
+The HTML workbench, REST API and local agent tools share domain services and authorization boundaries.
 
 ```text
-sqlite:///db.sqlite3
+HTML / HTMX     REST API     CLI / MCP
+          \        |        /
+      selectors / services
+       centralized permissions
+      transactions & activity log
+                  |
+              PostgreSQL
 ```
 
-That fallback is convenient for development, but production should always use PostgreSQL.
+- **Reads:** selectors use scoped queries; views and serializers stay thin.
+- **Writes:** services hold business rules; multi-step mutations use transactions.
+- **Access:** workspace roles `owner`, `admin`, and `member` share centralized permission checks. Archived projects are read-only; removing members requires reassigning or clearing their tasks first.
+- **History:** invitations preserve accepted and revoked records; comments support soft deletion; task route slugs are not reused after deletion. The activity log captures key mutations.
 
-## Local Tooling
+See [domain architecture and full route reference](docs/operations-guide.md#architecture) and [centralized permissions](core/permissions.py).
 
-Windows-friendly helper scripts in the repository root:
+## REST API and agent automation
 
-- `bootstrap_ttm_local.cmd`: rebuild `.venv`, install dependencies, and run migrations
-- `start_ttm_local.cmd`: run the site on `127.0.0.1:8000`
-- `test_ttm_local.cmd`: run the Django test suite
-- `lint_ttm_local.cmd`: run `ruff`
-- `coverage_ttm_local.cmd`: run the full test suite with coverage and enforce the local threshold
-- `seed_ttm_demo.cmd`: create or refresh deterministic demo data
-- `check_ttm_integrity.cmd`: run domain integrity checks and return non-zero on failures
+| Interface | Entry point |
+| --- | --- |
+| HTML workbench | `/`, `/workspaces/` |
+| JWT authentication | `POST /api/auth/token/`, `POST /api/auth/token/refresh/` |
+| Workspaces, projects, tasks, comments, activity | `/api/workspaces/`, `/api/projects/`, `/api/tasks/`, `/api/comments/`, `/api/activity/` |
+| API documentation | `/api/docs/` (Swagger), `/api/schema/` (OpenAPI) |
+| Health / readiness | `/healthz/`, `/readyz/` |
+| Ecosystem summary | `/ecosystem/summary/` |
 
-`bootstrap_ttm_local.cmd` prefers `py -3.13` when it is healthy and falls back to the bundled Codex Python runtime when the Windows launcher is unavailable or broken.
-
-Useful variants:
-
-- `seed_ttm_demo.cmd --reset`: rebuild the registered demo users and workspace from scratch
-
-Run demo generation only in an isolated local demo database. The generator records
-the exact IDs that it creates and refreshes/deletes only that registered fixture.
-It refuses to take over existing accounts or workspaces on matching names or
-emails (including invitation history in another workspace), and refuses to
-refresh/reset a fixture linked to other workspaces or
-other users.
-
-After upgrading an older database, the new provenance table starts empty.
-Previous demo-looking records are **not** automatically registered; their
-identity cannot be established safely from names or contents. Back up the old
-database and use a separate empty demo database for fresh seeding (or perform a
-carefully reviewed, explicit data migration by the database owner). The command
-will fail without modifying data on an ambiguous or incomplete fixture.
-
-## Deployment
-
-### Render
-
-The repository includes `render.yaml` and `build.sh` for Render deployment.
-
-Render behavior:
-
-- installs dependencies in `build.sh`
-- collects static files during build
-- applies migrations on startup for the free web service, with a two-second PostgreSQL lock timeout on the migration connection
-- starts Gunicorn with a Uvicorn worker after migrations succeed
-- uses `/healthz/` for health checks
-- exposes `/readyz/` for deeper readiness validation
-- auto-configures secure proxy and HTTPS-related settings when `RENDER` is present
-- also supports explicit VPS security settings through environment variables
-
-Blueprint flow:
-
-1. Push the repository with `render.yaml`.
-2. Create a new Blueprint in Render.
-3. Render provisions the web service and PostgreSQL database.
-4. Create an admin user from the Render shell:
-
-```bash
-python manage.py createsuperuser
-```
-
-Manual Render values:
-
-- Build Command: `bash build.sh`
-- Start Command: `python manage.py migrate_for_deploy --no-input && exec python -m gunicorn team_task_manager.asgi:application -k uvicorn.workers.UvicornWorker --bind "0.0.0.0:$PORT"`
-
-See the [TTM 2.0 deployment and recovery runbook](docs/TTM_2_0_RELEASE.md) for migration checks, startup failures, and non-destructive rollback.
-
-### Docker
-
-The repository also includes a production-oriented Docker setup:
-
-- `Dockerfile`
-- `docker-compose.yml`
-- `docker/entrypoint.sh`
-
-Typical startup flow:
-
-1. wait for database connectivity
-2. `python manage.py migrate_for_deploy --noinput`
-3. `python manage.py collectstatic --noinput`
-4. `gunicorn` on port `8000`
-
-Example:
-
-```bash
-docker compose up --build -d
-docker compose logs -f web
-docker compose down
-```
-
-The compose stack includes:
-
-- `web`: Django ASGI app served by Gunicorn/Uvicorn
-- `db`: PostgreSQL with a persistent `postgres_data` volume
-
-Important VPS-oriented environment variables:
-
-```env
-DEBUG=False
-DJANGO_SECRET_KEY=replace-with-a-real-secret
-DATABASE_URL=postgresql://user:password@db:5432/team_task_manager
-ALLOWED_HOSTS=tasks.example.com,127.0.0.1
-CSRF_TRUSTED_ORIGINS=https://tasks.example.com
-SECURE_PROXY_SSL_HEADER=True
-SECURE_SSL_REDIRECT=True
-SECURE_HSTS_SECONDS=31536000
-SECURE_HSTS_INCLUDE_SUBDOMAINS=True
-SECURE_HSTS_PRELOAD=False
-SESSION_COOKIE_SECURE=True
-CSRF_COOKIE_SECURE=True
-```
-
-Set `SECURE_HSTS_PRELOAD=True` only after the production domain is permanently served over HTTPS and is ready for browser preload submission.
-
-## HTML Routes
-
-Key server-rendered routes:
-
-- `/`
-- `/healthz/`
-- `/readyz/`
-- `/accounts/signup/`
-- `/accounts/login/`
-- `/workspaces/`
-- `/workspaces/create/`
-- `/workspaces/<slug>/`
-- `/workspaces/<slug>/members/`
-- `/workspaces/<slug>/members/<membership_id>/role/`
-- `/workspaces/<slug>/members/<membership_id>/remove/`
-- `/workspaces/<slug>/invitations/<invitation_id>/revoke/`
-- `/workspaces/<slug>/transfer-ownership/`
-- `/workspaces/<slug>/activity/`
-- `/invitations/<token>/accept/`
-- `/workspaces/<workspace_slug>/projects/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/archive/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/unarchive/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/tasks/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
-- `/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/edit/`
-
-## API
-
-### Authentication
-
-- `POST /api/auth/token/`
-- `POST /api/auth/token/refresh/`
-
-### Workspaces and membership
-
-- `GET, POST /api/workspaces/`
-- `GET /api/workspaces/<slug>/`
-- `GET /api/workspaces/<slug>/activity/`
-- `GET, POST /api/workspaces/<slug>/invitations/`
-- `DELETE /api/workspaces/<slug>/invitations/<invitation_id>/`
-- `GET, PATCH, DELETE /api/workspaces/<slug>/memberships/<membership_id>/`
-- `POST /api/workspaces/<slug>/transfer-ownership/`
-- `POST /api/invitations/<token>/accept/`
-
-### Projects
-
-- `GET, POST /api/projects/`
-- `GET /api/workspaces/<workspace_slug>/projects/<project_slug>/`
-- `POST /api/workspaces/<workspace_slug>/projects/<project_slug>/archive/`
-- `POST /api/workspaces/<workspace_slug>/projects/<project_slug>/unarchive/`
-
-### Tasks and comments
-
-- `GET, POST /api/tasks/`
-- `POST /api/tasks/bulk-update/`
-- `GET, PATCH, DELETE /api/workspaces/<workspace_slug>/projects/<project_slug>/tasks/<task_slug>/`
-- `GET, POST /api/comments/`
-- `DELETE /api/comments/<id>/`
-
-Task URLs are stable for the lifetime of a task. Permanent deletion retires its complete
-workspace/project/task slug route: creating another task with the same title uses a new
-slug, and delayed requests to the retired URL cannot target the replacement task. Use
-the returned slug, rather than deriving it from the title. The migration preserves
-existing live routes and backfills recoverable deletion history; see the
-[release and recovery runbook](docs/TTM_2_0_RELEASE.md) for deployment boundaries.
-
-### Activity
-
-- `GET /api/activity/`
-- `GET /api/workspaces/<slug>/activity/`
-
-### Useful query params
-
-- `/api/projects/?workspace=<workspace-slug>`
-- `/api/projects/?is_archived=true`
-- `/api/projects/?created_by=<user-id>`
-- `/api/projects/?q=analytics`
-- `/api/projects/?ordering=created_at`
-- `/api/tasks/?project=<project-slug>`
-- `/api/tasks/?workspace=<workspace-slug>`
-- `/api/tasks/?status=todo`
-- `/api/tasks/?priority=high`
-- `/api/tasks/?assignee=<user-id>`
-- `/api/tasks/?created_by=<user-id>`
-- `/api/tasks/?due_before=2026-06-30`
-- `/api/tasks/?due_after=2026-06-01`
-- `/api/tasks/?is_overdue=true`
-- `/api/tasks/?q=release`
-- `/api/tasks/?ordering=-created_at`
-- `/api/comments/?task=<task-slug>`
-- `/api/comments/?author=<user-id>`
-- `/api/comments/?is_deleted=false`
-- `/api/comments/?q=note`
-- `/api/activity/?workspace=<workspace-slug>`
-- `/api/activity/?actor=<user-id>`
-- `/api/activity/?action=task_status_changed`
-- `/api/activity/?target_type=task`
-- `/api/activity/?ordering=-created_at`
-
-### API docs
-
-- Swagger UI: `/api/docs/`
-- OpenAPI schema: `/api/schema/`
-
-Example:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/auth/token/ \
-  -H "Content-Type: application/json" \
-  -d "{\"username\":\"owner\",\"password\":\"secret123\"}"
-```
-
-Bulk task maintenance example:
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/tasks/bulk-update/ \
-  -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" \
-  -d "{
-    \"workspace_slug\": \"engineering\",
-    \"project_slug\": \"backend\",
-    \"task_slugs\": [\"ship-api\", \"write-docs\"],
-    \"status\": \"done\",
-    \"assignee_id\": 3
-  }"
-```
-
-## Agent Automation
-
-TTM exposes a local command-driven automation layer for Codex-style agents.
-
-These commands call Django services directly, so they reuse the same permissions, slug rules, and activity logging as the HTML and API layers.
-
-All agent writes (including create, update, close, structured, file, and batch
-requests) require exact `id:<pk>` references returned by listing, creation or
-preview. Workspace, project and task IDs are stable within the database under
-normal Django-generated primary keys; they do not follow a renamed or recreated
-object. Do not copy IDs between databases or reuse them after a database reset.
-A missing or mismatched reference fails closed. Names and slugs are accepted only
-for non-mutating discovery. This is a deliberate write-contract change: callers
-using old name/slug mutation requests must discover the target first and persist
-its returned `ref` (or `workspace_ref`, `project_ref`, `task_ref` in results).
-Assignments likewise require the member `ref` from discovery (`id:<pk>`).
-The original human-readable slug result fields remain for display. Review the
-selected object before execution; do not resolve a deleted target by name again.
-In read-only request previews, use `task: title:<exact title>` (case-insensitive,
-must be unique in the project) to discover a current task whose title collides
-with another task's live or retired slug. Use `task: slug:<slug>` for an exact
-route lookup without a title fallback. Both forms are rejected for writes.
-
-Useful commands:
+The management commands support local discovery and execution through the same domain rules, for example:
 
 ```bash
 python manage.py agent_list_workspaces --actor owner
 python manage.py agent_list_projects --actor owner --workspace engineering
-python manage.py agent_list_members --actor owner --workspace engineering
 python manage.py agent_list_tasks --actor owner --workspace engineering --project backend
-python manage.py agent_create_project --actor owner --workspace id:1 --name "Ops Console"
-python manage.py agent_create_task --actor owner --workspace id:1 --project id:2 --title "Add audit export"
-python manage.py agent_update_task --actor owner --workspace id:1 --project id:2 --task id:3 --status done
 ```
 
-Higher-level request capture (illustrative IDs; use your discovery results):
+The native [MCP server](core/mcp_server.py) offers context, list and task/project mutation tools for local agents. Use explicit `id:<pk>` references returned by discovery for writes, never infer an ID from a name or slug. The actor and workspace/project names above are illustrative; adapt them to your local data. See the [complete API and agent guide](docs/operations-guide.md#api) for structured requests, atomic batches, previews and MCP tools.
 
-```bash
-python manage.py agent_capture_request --actor owner --request "action: create_task
-workspace: id:1
-project: id:2
-title: Add audit export
-description: Build a command for exporting workspace activity
-priority: high
-assignee: id:4"
-```
+## Part of NANDE
 
-Preview before writing:
+TTM is the collaboration and task-execution product in the four-repository ecosystem:
 
-```bash
-python manage.py agent_capture_request --actor owner --preview --request "action: create_task
-workspace: Engineering
-project: Backend
-title: Preview task only"
-```
+- [Dev Dashboard](https://github.com/f1sherFM/Dev_Dashboard) — Home and project activity.
+- [Knowledge System](https://github.com/f1sherFM/knowledge_System) — personal notes and connections.
+- [Knowledge Base](https://github.com/f1sherFM/knowledge_base) — publishing and discovery.
+- **Team Task Manager** — workspaces, projects and accountable tasks.
 
-Batch requests are supported with `---` separators, and file-based workflows are available through `agent_apply_file`.
-Batches are atomic. To create a task in a project created earlier in the same
-batch, use `project: new:1` (where `1` is the earlier one-based create-project
-block number) with the same exact workspace ID. That alias only targets the
-newly created object within that batch; it is not a predicted slug or name.
-Markdown briefs which create a project generate that local alias automatically.
+Configure `DEV_DASHBOARD_URL`, `KNOWLEDGE_SYSTEM_URL`, `KNOWLEDGE_BASE_URL` and `TASK_MANAGER_URL` in your environment to match the actual running services. By default the ecosystem URLs use ports 8101–8104; update `TASK_MANAGER_URL` if TTM is running on port 8000. Navigation does not grant authorization or share session credentials. Keep each product's normal access controls intact.
 
-Markdown checklists also work for bulk task creation and maintenance, including
-`Task Action: update_task`. Every updated/closed task bullet must include an
-explicit `task: id:<pk>` field. The bullet text is never used as target identity.
-For updates, the bullet is only a display label; add an explicit indented
-`title:` field to rename the task. For creation, the bullet supplies its title.
-
-Structured requests can also use Russian keys and values.
-
-## Codex MCP Mode
-
-The repo also exposes a native MCP server at [`core/mcp_server.py`](core/mcp_server.py).
-
-That server wraps the same Django domain services used by HTML, API, and management commands, so Codex can operate on TTM through local tools instead of browser automation.
-
-Available MCP tools:
-
-- `ttm_get_context`
-- `ttm_list_workspaces`
-- `ttm_list_projects`
-- `ttm_list_members`
-- `ttm_list_tasks`
-- `ttm_create_project`
-- `ttm_create_task`
-- `ttm_update_task`
-- `ttm_close_task`
-- `ttm_apply_request`
-- `ttm_apply_file`
-
-The MCP server supports `TTM_AGENT_DEFAULT_ACTOR`, which makes repeated Codex-driven operations simpler in local workflows.
-
-## Testing and Quality Checks
-
-Full test suite:
-
-```bash
-python manage.py test
-```
-
-Useful checks:
+## Quality & maintenance
 
 ```bash
 python manage.py check
 python manage.py makemigrations --check --dry-run
+python manage.py test
+python manage.py spectacular --validate --fail-on-warn --file schema.yaml
 python -m ruff check .
+python scripts/check_locales.py --audit-marked
+node --test tasks/tests_js/kanban.test.cjs
 ```
 
-Coverage:
+CI (Python 3.13, PostgreSQL 15 and Node.js 22) runs lint, checks, the PostgreSQL suite and coverage with an 85% threshold. For the opt-in Chromium UX tests, catalog compilation and locale regression procedures, see [UX implementation](docs/nande-2.0-ux.md) and [localization](docs/localization.md).
 
-```bash
-coverage run --source=accounts,activity,api,comments,core,projects,tasks,workspaces manage.py test
-coverage report --show-missing --fail-under=85
-```
+### Deployment and deeper documentation
 
-Operational endpoints:
+Production should use PostgreSQL, a unique secret, explicit hosts and trusted origins, TLS and secure cookies. This repository includes a Render blueprint and a Docker Compose setup. Back up the database and verify restoration before migrations. Render may automatically deploy commits on its configured branch; this workbench documentation describes **dev/2.0**, not a production deployment.
 
-- `GET /healthz/`: liveness probe for the Django process
-- `GET /readyz/`: readiness probe that verifies database access and unapplied migrations
-
-Operational commands:
-
-- `python manage.py seed_demo_data`
-- `python manage.py seed_demo_data --reset`
-- `python manage.py check_domain_integrity`
-
-## CI
-
-GitHub Actions runs on pushes to `master` and on pull requests.
-
-The workflow:
-
-- installs dependencies on Python 3.13
-- runs a dedicated `lint` job
-- runs a dedicated `django-check` job with migration drift checks
-- runs PostgreSQL-backed tests
-- enforces `85%` total coverage and publishes a coverage artifact from a separate coverage job
-
-### Rolling back invitation history
-
-Before deploying workspaces migration `0003_preserve_invitation_history`, back up the
-database and verify you can restore it. Existing tokens are preserved on upgrade. Once
-a workspace has multiple invitations for the same email, the old schema cannot store
-that history. The reverse migration refuses this downgrade without deleting any data;
-quiesce writes and restore the pre-upgrade backup if a schema rollback is necessary.
+- [Technical and operations reference](docs/operations-guide.md) — setup, deployment, full API routes, local CLI/MCP, demo safety and recovery.
+- [TTM 2.0 release and recovery runbook](docs/TTM_2_0_RELEASE.md) — migration safety, deployment and rollback.
+- [Workbench UX implementation](docs/nande-2.0-ux.md) · [Shared design system](docs/design-system.md) · [Localization](docs/localization.md).
+- [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [CI workflow](.github/workflows/ci.yml).
